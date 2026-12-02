@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "3",
+  "basis": {
+    "flightMode": "angle",
+    "inputs": {
+      "throttle": {"min": 0, "max": 32767, "neutral": 0},
+      "yaw": {"min": 0, "max": 32767, "neutral": 16384},
+      "pitch": {"min": 0, "max": 32767, "neutral": 16384},
+      "roll": {"min": 0, "max": 32767, "neutral": 16384}
+    },
+    "speedWindowUs": 200000,
+    "motionThresholdPx": 1
+  },
+  "sticks": {
+    "liftoffThrottle": 12720,
+    "stopClimbThrottle": 11210
+  },
+  "vertical": {
+    "kU": 0.004,
+    "kV": 0.53,
+    "kH": 2.6907
+  }
+}

@@ -1,0 +1,12 @@
+# Builds go to the consumer's out/ (calibrate adds plant as a subdirectory)
+out/
+
+*.obj
+*.lib
+*.pdb
+*.ilk
+*.idb
+*.exp
+
+.vs/
+*.user

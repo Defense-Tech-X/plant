@@ -1,0 +1,98 @@
+#pragma once
+
+#include "estimate/PointShift.hpp"
+#include "estimate/VisualVertical.hpp"
+#include "io/ControllerChannel.hpp"
+#include "io/ObservationChannel.hpp"
+#include "io/PointsReader.hpp"
+#include "io/SessionLog.hpp"
+#include "model/PlantModel.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <vector>
+
+// What the drone looks like this tick.
+struct PlantState {
+    uint64_t nowUs = 0;
+    // The stick as the controller holds it before this tick's command.
+    ControllerStick stick;
+    // New point cloud this tick, or nullptr.
+    const PointCloud* cloud = nullptr;
+    // Shift of the new cloud against the previous one, or nullptr.
+    const PointShift* sincePrevious = nullptr;
+    // Latest vertical channel report; nullptr until the first cloud after a (re)start.
+    const VisualChannelReport* vertical = nullptr;
+    bool verticalUpdated = false;
+};
+
+struct VerticalCommand {
+    enum class Mode { Throttle, HoldHeight };
+    Mode mode = Mode::Throttle;
+    // Mode::Throttle: the raw stick value.
+    uint16_t throttle = kAxisMin;
+    // Mode::HoldHeight: target visual height; the model's hold law produces the throttle.
+    double hRefPx = 0.0;
+};
+
+// What the drone should do next tick. Axes other than vertical stay neutral in Angle mode.
+struct PlantCommand {
+    VerticalCommand vertical;
+};
+
+// The drone as a set of coefficients behind a narrow state()/command() loop.
+// Owns the HID controller, vision IPC and the vertical estimate; Ctrl+C parks the throttle.
+class Plant {
+public:
+    // Returns false to leave the loop.
+    using Step = std::function<bool(const PlantState& state, PlantCommand& command)>;
+
+    explicit Plant(const PlantModel& model);
+    ~Plant();
+    Plant(const Plant&) = delete;
+    Plant& operator=(const Plant&) = delete;
+
+    void open();
+    void close();
+    bool stopped() const { return stop_.load(); }
+
+    // Telemetry goes to this session, tagged with the current phase name.
+    void attachSession(SessionLog* session, uint64_t flightId);
+    void setPhaseTag(const char* phase);
+
+    // Starts a new vertical scale, e.g. after vision redetected its points.
+    void restartVertical();
+    const VisualVerticalChannel& verticalChannel() const { return vertical_; }
+    const PlantModel& model() const { return model_; }
+
+    void run(const Step& step);
+    void park();
+
+private:
+    bool readStick(ControllerStick& stick);
+    bool writeStick(const ControllerStick& stick);
+    uint16_t resolveThrottle(const VerticalCommand& command, bool verticalUpdated) const;
+    void logObservation(uint64_t nowUs, const ControllerStick& stick);
+
+    PlantModel model_;
+    std::mutex io_;
+    std::atomic<bool> stop_{ false };
+    bool parked_ = false;
+    ControllerChannel controller_;
+    PointsReader points_;
+    ObservationChannel observation_;
+
+    VisualVerticalChannel vertical_;
+    bool haveVertical_ = false;
+    std::vector<TrackedPoint> previousPoints_;
+    uint16_t throttle_ = kAxisMin;
+
+    SessionLog* session_ = nullptr;
+    uint64_t flightId_ = 0;
+    std::string phaseTag_ = "idle";
+    uint64_t lastObservationSequence_ = 0;
+    bool keyframeNoted_ = false;
+};
