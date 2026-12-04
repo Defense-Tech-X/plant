@@ -21,6 +21,7 @@ public:
     // Returns false only when the file is missing or empty.
     bool load(const std::string& path);
     bool save(const std::string& path) const;
+    std::string toJson() const;
 
     const StickCalibration& sticks() const { return sticks_; }
     void setSticks(const StickCalibration& sticks) { sticks_ = sticks; }

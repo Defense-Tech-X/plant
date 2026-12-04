@@ -10,6 +10,8 @@ add_library(plant STATIC
     io/TrackResetRequest.cpp
     estimate/PointShift.cpp
     estimate/VisualVertical.cpp
+    journal/JournalReader.cpp
+    journal/JournalWriter.cpp
     model/PlantModel.cpp
 )
 target_include_directories(plant PUBLIC
@@ -22,3 +24,14 @@ if(MSVC)
     target_compile_options(plant PRIVATE /W4 /permissive- /utf-8)
 endif()
 target_compile_definitions(plant PUBLIC UNICODE _UNICODE NOMINMAX)
+
+# Offline: the plant estimators over a recorded flight journal, next to the app that builds plant.
+add_executable(replay
+    replay/main.cpp
+    replay/VerticalReplay.cpp
+)
+target_link_libraries(replay PRIVATE plant)
+set_target_properties(replay PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+if(MSVC)
+    target_compile_options(replay PRIVATE /W4 /permissive- /utf-8)
+endif()

@@ -6,6 +6,7 @@
 #include "io/ObservationChannel.hpp"
 #include "io/PointsReader.hpp"
 #include "io/SessionLog.hpp"
+#include "journal/JournalWriter.hpp"
 #include "model/PlantModel.hpp"
 
 #include <atomic>
@@ -62,6 +63,10 @@ public:
     // Telemetry goes to this session, tagged with the current phase name.
     void attachSession(SessionLog* session, uint64_t flightId);
     void setPhaseTag(const char* phase);
+    uint64_t flightId() const { return flightId_; }
+
+    // Clouds, the estimator reports, restarts and sent sticks go to this journal; nullptr stops it.
+    void attachJournal(JournalWriter* journal);
 
     // Starts a new vertical scale, e.g. after vision redetected its points.
     void restartVertical();
@@ -91,6 +96,7 @@ private:
     uint16_t throttle_ = kAxisMin;
 
     SessionLog* session_ = nullptr;
+    JournalWriter* journal_ = nullptr;
     uint64_t flightId_ = 0;
     std::string phaseTag_ = "idle";
     uint64_t lastObservationSequence_ = 0;

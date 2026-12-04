@@ -103,10 +103,17 @@ void Plant::setPhaseTag(const char* phase) {
     phaseTag_ = phase;
 }
 
+void Plant::attachJournal(JournalWriter* journal) {
+    journal_ = journal;
+}
+
 void Plant::restartVertical() {
     vertical_ = VisualVerticalChannel{};
     haveVertical_ = false;
     previousPoints_.clear();
+    if (journal_ != nullptr) {
+        journal_->verticalRestart(qpcNowUs());
+    }
 }
 
 void Plant::run(const Step& step) {
@@ -121,6 +128,9 @@ void Plant::run(const Step& step) {
         PointShift shift;
         if (points_.tryCopyNew(cloud)) {
             state.cloud = &cloud;
+            if (journal_ != nullptr) {
+                journal_->cloud(state.nowUs, cloud, throttle_);
+            }
             if (!previousPoints_.empty()) {
                 shift = measureShift(previousPoints_, cloud.points, cloud.matrixWidth, cloud.matrixHeight);
                 state.sincePrevious = &shift;
@@ -134,6 +144,9 @@ void Plant::run(const Step& step) {
                 input.throttle = throttle_;
                 input.points = &cloud.points;
                 vertical_.observe(input);
+                if (journal_ != nullptr) {
+                    journal_->vertical(state.nowUs, vertical_.latest());
+                }
                 haveVertical_ = true;
                 state.verticalUpdated = true;
             }
@@ -150,8 +163,8 @@ void Plant::run(const Step& step) {
         }
         throttle_ = resolveThrottle(command.vertical, state.verticalUpdated);
         const ControllerStick next = composeStick(throttle_);
-        if (!sameStick(next, state.stick)) {
-            writeStick(next);
+        if (!sameStick(next, state.stick) && writeStick(next) && journal_ != nullptr) {
+            journal_->stick(state.nowUs, next);
         }
         Sleep(1);
     }

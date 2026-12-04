@@ -85,6 +85,12 @@ bool PlantModel::save(const std::string& path) const {
     if (!out) {
         return false;
     }
+    out << toJson();
+    return static_cast<bool>(out);
+}
+
+std::string PlantModel::toJson() const {
+    std::ostringstream out;
     out << "{\n";
     out << "  \"schemaVersion\": \"" << kPlantModelSchemaVersion << "\",\n";
     out << "  \"basis\": {\n";
@@ -108,7 +114,7 @@ bool PlantModel::save(const std::string& path) const {
     out << "    \"kH\": " << vertical_.kH << "\n";
     out << "  }\n";
     out << "}\n";
-    return static_cast<bool>(out);
+    return out.str();
 }
 
 bool PlantModel::load(const std::string& path) {
