@@ -1,0 +1,1 @@
+{ "session": 745244912385, "experiment": 1, "outcome": "failed", "legs": [{ "countsPerSecond": 1000, "until": 32767 }], "seen": { "found": false, "throttle": 0, "countsPerSecond": 0 }, "climbOutThrottle": 0, "stop": { "apexSeen": false, "apexThrottle": 0, "apexPx": 0, "descentSeen": false, "descentThrottle": 0 }, "touchdown": false }

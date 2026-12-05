@@ -1,0 +1,2 @@
+{ "session": 737330174658, "experiment": 1, "outcome": "completed", "legs": [{ "countsPerSecond": 1000, "until": 32767 }], "seen": { "found": true, "throttle": 12251, "countsPerSecond": 1000 } }
+{ "session": 737357676985, "experiment": 2, "outcome": "completed", "legs": [{ "countsPerSecond": 1000, "until": 11251 }, { "countsPerSecond": 100, "until": 13251 }], "seen": { "found": true, "throttle": 11748, "countsPerSecond": 100 } }
