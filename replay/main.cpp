@@ -1,5 +1,6 @@
 #include "replay/VerticalReplay.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -35,10 +36,46 @@ void printMismatch(const FlightReplay& flight, const VerticalMismatch& mismatch)
         mismatch.replayed.flags);
 }
 
+double percentile(std::vector<double> values, double fraction) {
+    if (values.empty()) {
+        return 0.0;
+    }
+    std::sort(values.begin(), values.end());
+    return values[static_cast<size_t>(fraction * static_cast<double>(values.size() - 1))];
+}
+
+void printObserveCost(const std::vector<double>& observeUs) {
+    std::printf(
+        "  observe: median %.2f ms, p99 %.2f ms, max %.2f ms over %zu clouds\n",
+        percentile(observeUs, 0.5) / 1000.0,
+        percentile(observeUs, 0.99) / 1000.0,
+        percentile(observeUs, 1.0) / 1000.0,
+        observeUs.size());
+}
+
+std::string detectionText(const FlightReplay& flight, const Detection& detection) {
+    if (!detection.seen) {
+        return "never";
+    }
+    char text[64];
+    std::snprintf(
+        text, sizeof(text), "t=%.2f s thr=%u", secondsBetween(flight.startUs, detection.tUs), detection.throttle);
+    return text;
+}
+
+void printDetection(const FlightReplay& flight, const char* what, const DetectionPair& pair) {
+    std::printf(
+        "  %s: flown %s | replay %s\n",
+        what,
+        detectionText(flight, pair.flown).c_str(),
+        detectionText(flight, pair.replayed).c_str());
+}
+
 void printFlight(const FlightReplay& flight) {
     const std::string outcome = flight.ended
         ? std::string(journalOutcomeName(flight.end.outcome)) +
-            (flight.end.message.empty() ? "" : " (" + flight.end.phase + ": " + flight.end.message + ")")
+            (flight.end.message.empty() ? "" : " (" + flight.end.phase + ": " + flight.end.message + ")") +
+            ", " + journalEndingName(flight.end.ending)
         : "no flight end";
     std::printf(
         "flight %llu: %s, %.1f s, clouds %u (empty %u), vertical restarts %u\n",
@@ -59,6 +96,16 @@ void printFlight(const FlightReplay& flight) {
     for (const VerticalMismatch& mismatch : flight.firstMismatches) {
         printMismatch(flight, mismatch);
     }
+    printObserveCost(flight.observeUs);
+    printDetection(flight, "first height", flight.firstHeight);
+    printDetection(flight, "first clean climb", flight.firstClimb);
+    printDetection(flight, "first clean descent", flight.firstDescent);
+    std::printf(
+        "  max height: flown %.2f px | replay %.2f px; replay/flown height: median %.3f over %zu reports\n",
+        flight.maxHeightFlownPx,
+        flight.maxHeightReplayedPx,
+        percentile(flight.heightRatios, 0.5),
+        flight.heightRatios.size());
 }
 
 } // namespace

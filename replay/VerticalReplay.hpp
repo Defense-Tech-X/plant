@@ -12,6 +12,20 @@ struct VerticalMismatch {
     JournalVertical replayed{};
 };
 
+// The first report since the last estimator restart that met a condition.
+struct Detection {
+    bool seen = false;
+    uint64_t tUs = 0;
+    uint16_t throttle = 0;
+};
+
+// When the flown and the replayed estimator first saw a height, first saw a clean climb (speed
+// valid, not zero motion, upward), and first saw a clean descent after that climb.
+struct DetectionPair {
+    Detection flown;
+    Detection replayed;
+};
+
 struct FlightReplay {
     uint64_t flightId = 0;
     uint64_t startUs = 0;
@@ -31,6 +45,17 @@ struct FlightReplay {
     double maxHeightDiffPx = 0.0;
     double maxSpeedDiffPxPerSecond = 0.0;
     std::vector<VerticalMismatch> firstMismatches;
+
+    DetectionPair firstHeight;
+    DetectionPair firstClimb;
+    DetectionPair firstDescent;
+    // Largest valid height: the two scales differ when the estimator locked its scale differently.
+    double maxHeightFlownPx = 0.0;
+    double maxHeightReplayedPx = 0.0;
+    // Replayed over flown height on reports where both are valid and the flown one is at least 2 px.
+    std::vector<double> heightRatios;
+    // Wall time of each replayed VisualVerticalChannel::observe call, microseconds.
+    std::vector<double> observeUs;
 };
 
 struct JournalReplay {

@@ -29,6 +29,7 @@ struct JournalFlightEnd {
     JournalOutcome outcome = JournalOutcome::Aborted;
     std::string phase;
     std::string message;
+    JournalEnding ending = JournalEnding::Unknown;
 };
 
 // Reads journal.bin record by record. A record cut short by a crash ends the journal.
@@ -49,3 +50,4 @@ JournalCloud decodeCloud(const JournalEntry& entry);
 JournalVertical decodeVertical(const JournalEntry& entry);
 JournalFlightEnd decodeFlightEnd(const JournalEntry& entry);
 const char* journalOutcomeName(JournalOutcome outcome);
+const char* journalEndingName(JournalEnding ending);

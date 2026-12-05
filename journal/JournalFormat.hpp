@@ -9,7 +9,9 @@
 // analysis/flightlog/journal.py mirrors this layout; change both together and bump the version.
 
 inline constexpr char kJournalMagic[4] = { 'B', 'P', 'L', 'J' };
-inline constexpr uint16_t kJournalVersion = 1;
+inline constexpr uint16_t kJournalVersion = 2;
+// Version 1 lacks the flight ending; readers still accept it.
+inline constexpr uint16_t kJournalOldestVersion = 1;
 inline constexpr const char* kJournalFileName = "journal.bin";
 
 enum class JournalKind : uint16_t {
@@ -29,7 +31,7 @@ enum class JournalKind : uint16_t {
     VerticalRestart = 7,
     // JournalStick: a stick written to the controller.
     Stick = 8,
-    // u8 JournalOutcome, string phase, string message.
+    // u8 JournalOutcome, string phase, string message, u8 JournalEnding (version 2).
     FlightEnd = 9,
 };
 
@@ -37,6 +39,16 @@ enum class JournalOutcome : uint8_t {
     Completed = 0,
     Failed = 1,
     Aborted = 2,
+};
+
+// How the throttle came down at the end of a flight.
+enum class JournalEnding : uint8_t {
+    // A version 1 journal: not recorded.
+    Unknown = 0,
+    // The landing phase finished.
+    Landed = 1,
+    // Ctrl+C, a lost plant channel or a failed landing: the throttle was cut.
+    Cut = 2,
 };
 
 enum JournalVerticalFlag : uint8_t {

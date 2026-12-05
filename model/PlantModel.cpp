@@ -106,7 +106,8 @@ std::string PlantModel::toJson() const {
     out << "  },\n";
     out << "  \"sticks\": {\n";
     out << "    \"liftoffThrottle\": " << sticks_.liftoffThrottle << ",\n";
-    out << "    \"stopClimbThrottle\": " << sticks_.stopClimbThrottle << "\n";
+    out << "    \"stopClimbThrottle\": " << sticks_.stopClimbThrottle << ",\n";
+    out << "    \"climbOutThrottle\": " << sticks_.climbOutThrottle << "\n";
     out << "  },\n";
     out << "  \"vertical\": {\n";
     out << "    \"kU\": " << vertical_.kU << ",\n";
@@ -128,6 +129,7 @@ bool PlantModel::load(const std::string& path) {
     if (!sticks.empty()) {
         extractNumber(sticks, "liftoffThrottle", sticks_.liftoffThrottle);
         extractNumber(sticks, "stopClimbThrottle", sticks_.stopClimbThrottle);
+        extractNumber(sticks, "climbOutThrottle", sticks_.climbOutThrottle);
     }
 
     const std::string vertical = extractBlock(text, "vertical");

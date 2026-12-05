@@ -117,11 +117,18 @@ void JournalWriter::stick(uint64_t tUs, const ControllerStick& stick) {
     emit(JournalKind::Stick, tUs);
 }
 
-void JournalWriter::flightEnd(uint64_t tUs, JournalOutcome outcome, const std::string& phase, const std::string& message) {
+void JournalWriter::flightEnd(
+    uint64_t tUs,
+    JournalOutcome outcome,
+    const std::string& phase,
+    const std::string& message,
+    JournalEnding ending) {
     const uint8_t code = static_cast<uint8_t>(outcome);
     put(&code, sizeof(code));
     putString(phase);
     putString(message);
+    const uint8_t endingCode = static_cast<uint8_t>(ending);
+    put(&endingCode, sizeof(endingCode));
     emit(JournalKind::FlightEnd, tUs);
     out_.flush();
 }

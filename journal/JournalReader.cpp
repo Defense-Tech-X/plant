@@ -18,6 +18,8 @@ public:
         return value;
     }
 
+    bool exhausted() const { return offset_ >= entry_.payload.size(); }
+
     std::string takeString() {
         const uint16_t length = take<uint16_t>();
         require(length);
@@ -48,10 +50,10 @@ JournalReader::JournalReader(const std::string& path) : in_(path, std::ios::bina
     if (!in_ || std::memcmp(header.magic, kJournalMagic, sizeof(header.magic)) != 0) {
         throw std::runtime_error(path + " is not a flight journal");
     }
-    if (header.version != kJournalVersion) {
+    if (header.version < kJournalOldestVersion || header.version > kJournalVersion) {
         throw std::runtime_error(
             path + " has journal version " + std::to_string(header.version) + ", this build reads " +
-            std::to_string(kJournalVersion));
+            std::to_string(kJournalOldestVersion) + ".." + std::to_string(kJournalVersion));
     }
 }
 
@@ -118,7 +120,22 @@ JournalFlightEnd decodeFlightEnd(const JournalEntry& entry) {
     end.outcome = static_cast<JournalOutcome>(cursor.take<uint8_t>());
     end.phase = cursor.takeString();
     end.message = cursor.takeString();
+    if (!cursor.exhausted()) {
+        end.ending = static_cast<JournalEnding>(cursor.take<uint8_t>());
+    }
     return end;
+}
+
+const char* journalEndingName(JournalEnding ending) {
+    switch (ending) {
+    case JournalEnding::Unknown:
+        return "ending not recorded";
+    case JournalEnding::Landed:
+        return "landed";
+    case JournalEnding::Cut:
+        return "throttle cut";
+    }
+    return "ending unknown";
 }
 
 const char* journalOutcomeName(JournalOutcome outcome) {

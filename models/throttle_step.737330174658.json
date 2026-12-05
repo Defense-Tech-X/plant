@@ -1,0 +1,5 @@
+{
+  "experiment": "throttle_step",
+  "speeds": [1000, 100, 10],
+  "answers": [12266, 11818]
+}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "estimate/PointShift.hpp"
+#include "estimate/VerticalObserver.hpp"
 #include "estimate/VisualVertical.hpp"
 #include "io/ControllerChannel.hpp"
 #include "io/ObservationChannel.hpp"
@@ -35,8 +36,10 @@ struct VerticalCommand {
     Mode mode = Mode::Throttle;
     // Mode::Throttle: the raw stick value.
     uint16_t throttle = kAxisMin;
-    // Mode::HoldHeight: target visual height; the model's hold law produces the throttle.
+    // Mode::HoldHeight: target visual height and its rate (a moving target); the model's hold law
+    // produces the throttle.
     double hRefPx = 0.0;
+    double vRefPxPerSecond = 0.0;
 };
 
 // What the drone should do next tick. Axes other than vertical stay neutral in Angle mode.
@@ -91,6 +94,7 @@ private:
     ObservationChannel observation_;
 
     VisualVerticalChannel vertical_;
+    VerticalObserver observer_;
     bool haveVertical_ = false;
     std::vector<TrackedPoint> previousPoints_;
     uint16_t throttle_ = kAxisMin;

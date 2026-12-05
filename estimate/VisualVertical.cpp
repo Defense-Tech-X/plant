@@ -6,6 +6,10 @@
 
 namespace {
 
+// Frames kept besides the reference: those no older than this. Heights are measured from the
+// reference frame, so older frames add cost to the scale fit, not information about the scale.
+inline constexpr uint64_t kScaleHistoryUs = 1000000;
+
 struct Obs {
     int point = 0;
     int frame = 0;
@@ -289,23 +293,17 @@ void VisualVerticalChannel::observe(const VisualFrameInput& frame) {
     }
 
     frames_.push_back(std::move(stored));
-    rememberInterval();
+    forgetOldFrames();
     if (!scaleLocked_) {
         tryLockScale();
     }
     buildReport();
 }
 
-void VisualVerticalChannel::rememberInterval() {
-    if (frames_.size() < 2) {
-        return;
-    }
-    const double dt = static_cast<double>(frames_.back().timestampUs - frames_[frames_.size() - 2].timestampUs);
-    if (dt > 0.0) {
-        intervalsUs_.push_back(dt);
-    }
-    if (intervalsUs_.size() >= 2) {
-        medianIntervalUs_ = medianOf(intervalsUs_);
+void VisualVerticalChannel::forgetOldFrames() {
+    const uint64_t latest = frames_.back().timestampUs;
+    while (frames_.size() > 2 && latest > frames_[1].timestampUs && latest - frames_[1].timestampUs > kScaleHistoryUs) {
+        frames_.erase(frames_.begin() + 1);
     }
 }
 
@@ -473,12 +471,50 @@ bool VisualVerticalChannel::admitAgreedPoints(double heightPx) {
     if (!scaleLocked_ || std::fabs(heightPx) < kMotionThresholdPx || frames_.size() < 2) {
         return false;
     }
-    bool grew = false;
+    // Heights of the speed window's frames by the points locked so far, beyond the motion
+    // threshold and on the same side as the current height.
+    struct WindowHeight {
+        const StoredFrame* frame = nullptr;
+        double h = 0.0;
+    };
+    std::vector<WindowHeight> window;
     const uint64_t latest = frames_.back().timestampUs;
+    for (int index = static_cast<int>(frames_.size()) - 1; index >= 1; --index) {
+        const StoredFrame& frame = frames_[static_cast<size_t>(index)];
+        if (latest > frame.timestampUs && latest - frame.timestampUs > kSpeedWindowUs) {
+            break;
+        }
+        double hNum = 0.0;
+        double hDen = 0.0;
+        for (const LockedPoint& point : locked_) {
+            const TrackedPoint* tracked = findPoint(frame, point.id);
+            if (tracked == nullptr) {
+                continue;
+            }
+            const double d = static_cast<double>(tracked->y) - point.yRef;
+            const double w = trackWeight(tracked->trackError);
+            hNum += w * point.k * d;
+            hDen += w * point.k * point.k;
+        }
+        if (hDen <= 1.0e-12) {
+            continue;
+        }
+        const double h = hNum / hDen;
+        if (std::fabs(h) < kMotionThresholdPx || (h > 0.0) != (heightPx > 0.0)) {
+            continue;
+        }
+        window.push_back({ &frame, h });
+    }
+    if (window.size() < 2) {
+        return false;
+    }
+
+    bool grew = false;
+    const size_t lockedBefore = locked_.size();
     for (const TrackedPoint& ref : frames_.front().points) {
         bool already = false;
-        for (const LockedPoint& locked : locked_) {
-            if (locked.id == ref.id) {
+        for (size_t index = 0; index < lockedBefore; ++index) {
+            if (locked_[index].id == ref.id) {
                 already = true;
                 break;
             }
@@ -486,62 +522,26 @@ bool VisualVerticalChannel::admitAgreedPoints(double heightPx) {
         if (already) {
             continue;
         }
-        struct Sample {
-            double d = 0.0;
-            double h = 0.0;
-        };
-        std::vector<Sample> samples;
-        for (int index = static_cast<int>(frames_.size()) - 1; index >= 1; --index) {
-            const StoredFrame& frame = frames_[static_cast<size_t>(index)];
-            if (latest > frame.timestampUs && latest - frame.timestampUs > kSpeedWindowUs) {
-                break;
-            }
-            const TrackedPoint* sample = findPoint(frame, ref.id);
+        std::vector<double> ratios;
+        for (const WindowHeight& item : window) {
+            const TrackedPoint* sample = findPoint(*item.frame, ref.id);
             if (sample == nullptr) {
                 continue;
             }
-            double hNum = 0.0;
-            double hDen = 0.0;
-            for (const LockedPoint& point : locked_) {
-                const TrackedPoint* tracked = findPoint(frame, point.id);
-                if (tracked == nullptr) {
-                    continue;
-                }
-                const double d = static_cast<double>(tracked->y) - point.yRef;
-                const double w = trackWeight(tracked->trackError);
-                hNum += w * point.k * d;
-                hDen += w * point.k * point.k;
-            }
-            if (hDen <= 1.0e-12) {
-                continue;
-            }
-            const double h = hNum / hDen;
-            if (std::fabs(h) < kMotionThresholdPx || (h > 0.0) != (heightPx > 0.0)) {
-                continue;
-            }
-            Sample item;
-            item.d = static_cast<double>(sample->y) - static_cast<double>(ref.y);
-            item.h = h;
-            samples.push_back(item);
+            ratios.push_back((static_cast<double>(sample->y) - static_cast<double>(ref.y)) / item.h);
         }
-        if (samples.size() < 2) {
+        if (ratios.size() < 2) {
             continue;
         }
-        std::vector<double> ratios;
-        ratios.reserve(samples.size());
-        for (const Sample& item : samples) {
-            ratios.push_back(item.d / item.h);
-        }
-        const double kEst = medianOf(std::move(ratios));
+        const double kEst = medianOf(ratios);
         if (kEst <= 0.0) {
             continue;
         }
         double energy = 0.0;
-        for (const Sample& item : samples) {
-            const double relative = (item.d - kEst * item.h) / item.h;
-            energy += relative * relative;
+        for (double ratio : ratios) {
+            energy += (ratio - kEst) * (ratio - kEst);
         }
-        const double relativeRms = std::sqrt(energy / static_cast<double>(samples.size()));
+        const double relativeRms = std::sqrt(energy / static_cast<double>(ratios.size()));
         if (relativeRms > 0.25) {
             continue;
         }
@@ -731,7 +731,8 @@ void VisualVerticalChannel::buildReport() {
             const StoredFrame& sampleFrame = frames_[static_cast<size_t>(chosen[slot])];
             double hNum = 0.0;
             double hDen = 0.0;
-            for (const LockedPoint* point : common) {
+            for (size_t index = 0; index < common.size(); ++index) {
+                const LockedPoint* point = common[index];
                 const TrackedPoint* sample = findPoint(sampleFrame, point->id);
                 const double d = static_cast<double>(sample->y) - point->yRef;
                 const double w = trackWeight(sample->trackError);
@@ -742,7 +743,8 @@ void VisualVerticalChannel::buildReport() {
             windowHeight[slot] = h;
             double energy = 0.0;
             double weightSum = 0.0;
-            for (const LockedPoint* point : common) {
+            for (size_t index = 0; index < common.size(); ++index) {
+                const LockedPoint* point = common[index];
                 const TrackedPoint* sample = findPoint(sampleFrame, point->id);
                 const double d = static_cast<double>(sample->y) - point->yRef;
                 const double w = trackWeight(sample->trackError);

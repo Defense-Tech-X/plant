@@ -1,0 +1,20 @@
+{
+  "experiment": "throttle_step",
+  "series": 1,
+  "passes": 2,
+  "level": 2,
+  "countsPerSecond": 10,
+  "coarseLift": 10555,
+  "coarseStop": 11859,
+  "lastLift": 11995,
+  "lastStop": 12778,
+  "restBelow": 2000,
+  "liftL0": [10555],
+  "liftL1": [12214],
+  "liftL2": [],
+  "liftL3": [],
+  "stopL0": [11859],
+  "stopL1": [12778],
+  "stopL2": [],
+  "stopL3": []
+}

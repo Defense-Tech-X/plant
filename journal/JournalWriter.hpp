@@ -26,7 +26,12 @@ public:
     void vertical(uint64_t tUs, const VisualChannelReport& report);
     void verticalRestart(uint64_t tUs);
     void stick(uint64_t tUs, const ControllerStick& stick);
-    void flightEnd(uint64_t tUs, JournalOutcome outcome, const std::string& phase, const std::string& message);
+    void flightEnd(
+        uint64_t tUs,
+        JournalOutcome outcome,
+        const std::string& phase,
+        const std::string& message,
+        JournalEnding ending);
 
 private:
     void put(const void* data, size_t bytes);

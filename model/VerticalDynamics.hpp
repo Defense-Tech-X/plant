@@ -2,7 +2,7 @@
 
 // Air vertical coefficients.
 // throttle_step supplies kU and kV. hover_trim supplies kH.
-// uEq and uLift stay on StickCalibration (stopClimbThrottle, liftoffThrottle).
+// uLift, uEq and uClimb stay on StickCalibration (liftoffThrottle, stopClimbThrottle, climbOutThrottle).
 //
 //   vdot = kU * (u - uEq) - kV * v
 //   u    = uEq - (kH / kU) * (h - hRef) - (kV / kU) * v

@@ -3,6 +3,7 @@
 #include "common/SharedPoints.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -106,15 +107,14 @@ private:
         double k = 0.0;
     };
 
-    void rememberInterval();
+    void forgetOldFrames();
     bool tryLockScale();
     bool admitAgreedPoints(double heightPx);
     void buildReport();
     const TrackedPoint* findPoint(const StoredFrame& frame, TrackId id) const;
 
-    std::vector<StoredFrame> frames_;
-    std::vector<double> intervalsUs_;
-    double medianIntervalUs_ = 0.0;
+    // The reference frame (the first after a restart) and the frames of the last kScaleHistoryUs.
+    std::deque<StoredFrame> frames_;
     std::vector<LockedPoint> locked_;
     double sigmaPx_ = 0.0;
     bool scaleLocked_ = false;

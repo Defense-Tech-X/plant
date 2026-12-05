@@ -109,6 +109,7 @@ void Plant::attachJournal(JournalWriter* journal) {
 
 void Plant::restartVertical() {
     vertical_ = VisualVerticalChannel{};
+    observer_.reset();
     haveVertical_ = false;
     previousPoints_.clear();
     if (journal_ != nullptr) {
@@ -144,6 +145,14 @@ void Plant::run(const Step& step) {
                 input.throttle = throttle_;
                 input.points = &cloud.points;
                 vertical_.observe(input);
+                const VisualChannelReport& report = vertical_.latest();
+                observer_.update(
+                    report.measurementTimestampUs,
+                    report.heightValid,
+                    report.visualHeightPx,
+                    throttle_,
+                    model_.sticks(),
+                    model_.vertical());
                 if (journal_ != nullptr) {
                     journal_->vertical(state.nowUs, vertical_.latest());
                 }
@@ -177,16 +186,17 @@ uint16_t Plant::resolveThrottle(const VerticalCommand& command, bool verticalUpd
     if (!(model_.vertical().kU > 0.0)) {
         throw std::logic_error("height hold needs vertical.kU > 0 in the model");
     }
-    const VisualChannelReport& report = vertical_.latest();
-    if (!verticalUpdated || !report.heightValid || !report.speedValid) {
+    const VerticalEstimate& estimate = observer_.estimate();
+    if (!verticalUpdated || !estimate.valid) {
         return throttle_;
     }
     return holdThrottle(
         model_.sticks(),
         model_.vertical(),
-        report.visualHeightPx,
+        estimate.heightPx,
         command.hRefPx,
-        report.visualVerticalSpeedPxPerSecond);
+        estimate.speedPxPerSecond,
+        command.vRefPxPerSecond);
 }
 
 void Plant::logObservation(uint64_t nowUs, const ControllerStick& stick) {

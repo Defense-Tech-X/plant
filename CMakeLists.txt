@@ -9,6 +9,7 @@ add_library(plant STATIC
     io/SessionLog.cpp
     io/TrackResetRequest.cpp
     estimate/PointShift.cpp
+    estimate/VerticalObserver.cpp
     estimate/VisualVertical.cpp
     journal/JournalReader.cpp
     journal/JournalWriter.cpp
