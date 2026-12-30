@@ -4,6 +4,7 @@ void VerticalObserver::update(
     uint64_t timestampUs,
     bool heightValid,
     double heightPx,
+    double measuredSpeedPxPerSecond,
     double throttle,
     const StickCalibration& sticks,
     const VerticalDynamics& vertical) {
@@ -11,7 +12,7 @@ void VerticalObserver::update(
         if (!heightValid) {
             return;
         }
-        estimate_ = { true, heightPx, 0.0, 0.0 };
+        estimate_ = { true, heightPx, measuredSpeedPxPerSecond, 0.0 };
     } else {
         const double dt = timestampUs > lastUs_ ? static_cast<double>(timestampUs - lastUs_) / 1.0e6 : 0.0;
         const double acceleration = vertical.kU * (previousThrottle_ - sticks.stopClimbThrottle) -

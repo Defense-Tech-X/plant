@@ -29,11 +29,13 @@ public:
 
     // One report of the visual channel at timestampUs with the throttle in force now. The throttle
     // of the previous report, held since, moves the model forward; a valid height corrects it.
-    // Starts at the first valid height with zero speed.
+    // Starts at the first valid height with the speed measured there: a drone seen for the first time
+    // on its takeoff is already climbing.
     void update(
         uint64_t timestampUs,
         bool heightValid,
         double heightPx,
+        double measuredSpeedPxPerSecond,
         double throttle,
         const StickCalibration& sticks,
         const VerticalDynamics& vertical);

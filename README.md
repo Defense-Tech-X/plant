@@ -29,7 +29,7 @@ models/      active.json, the active model (schema 4)
 
 ### Hold laws
 
-**Height:** \(u = u_{eq} - d/k_u - (k_h/k_u)(h - h_{ref}) - (k_v/k_u)(v - v_{ref})\). It runs on the height, speed and disturbance of `VerticalObserver`, the same model with a disturbance \(d\) (\(d' = 0\)), corrected by each measured height, error poles at \(-3\)/s. \(-d/k_u\) cancels a constant acceleration the model misses, such as an inexact \(u_{eq}\), which would hold the drone off the target height. `analysis/vertical/observer.py` is the same code.
+**Height:** \(u = u_{eq} - d/k_u - (k_h/k_u)(h - h_{ref}) - (k_v/k_u)(v - v_{ref})\). It runs on the height, speed and disturbance of `VerticalObserver`, the same model with a disturbance \(d\) (\(d' = 0\)), corrected by each measured height, error poles at \(-3\)/s. It starts at the first valid height with the speed measured there: the drone is already climbing then, and a start from zero would brake it early. \(-d/k_u\) cancels a constant acceleration the model misses, such as an inexact \(u_{eq}\), which would hold the drone off the target height. `analysis/vertical/observer.py` is the same code.
 
 **Place** (`control/PlaceHold.hpp`), the same on both horizontal axes: the tilt is \((a_{ref} + k_x v_{ref} - d - k_{place}(x - x_{ref}) - k_{speed}(v - v_{ref}))/k_a - trim\), at most 3.5 degrees, and the stick is the one that gives this tilt, across the dead zone. The first two terms are the model's forecast of the push the way takes. They are taken `responseS()` ahead of the reference, because the stick acts that much later. \(x\), \(v\) and \(d\) come from `HorizontalObserver`.
 

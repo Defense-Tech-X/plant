@@ -166,6 +166,7 @@ void Plant::run(const Step& step) {
                     report.measurementTimestampUs,
                     report.heightValid,
                     report.visualHeightPx,
+                    report.speedValid ? report.visualVerticalSpeedPxPerSecond : 0.0,
                     throttle_,
                     model_.sticks(),
                     model_.vertical());
