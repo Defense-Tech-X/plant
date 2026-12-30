@@ -1,4 +1,0 @@
-{ "session": 736342048062, "experiment": 1, "outcome": "completed", "legs": [{ "countsPerSecond": 1000, "until": 32767 }], "seen": { "found": true, "throttle": 12266, "countsPerSecond": 1000 } }
-{ "session": 736375838105, "experiment": 2, "outcome": "completed", "legs": [{ "countsPerSecond": 1000, "until": 9266 }, { "countsPerSecond": 100, "until": 32767 }], "seen": { "found": true, "throttle": 12514, "countsPerSecond": 100 } }
-{ "session": 736799106471, "experiment": 2, "outcome": "completed", "legs": [{ "countsPerSecond": 1000, "until": 11266 }, { "countsPerSecond": 100, "until": 32767 }], "seen": { "found": true, "throttle": 11818, "countsPerSecond": 100 } }
-{ "session": 736850033657, "experiment": 3, "outcome": "aborted", "legs": [{ "countsPerSecond": 1000, "until": 11266 }, { "countsPerSecond": 100, "until": 11518 }, { "countsPerSecond": 10, "until": 32767 }], "seen": { "found": false, "throttle": 0, "countsPerSecond": 0 } }

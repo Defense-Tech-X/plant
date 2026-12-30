@@ -1,7 +1,0 @@
-{
-  "experiment": "throttle_step",
-  "series": 1,
-  "passes": 1,
-  "lift": { "level": 1, "step": 200, "from": 10000, "to": 11000, "misses": 0, "finished": false, "haveContained": true, "lastContained": 11000, "lastContainedLevel": 0, "answersL0": [11000], "answersL1": [], "answersL2": [], "answersL3": [], "answersL4": [], "seriesResults": [], "seriesLevels": [] },
-  "stop": { "level": 0, "step": 1000, "from": 12200, "to": 32767, "misses": 1, "finished": false, "haveContained": false, "lastContained": 0, "lastContainedLevel": 0, "answersL0": [], "answersL1": [], "answersL2": [], "answersL3": [], "answersL4": [], "seriesResults": [], "seriesLevels": [] }
-}
