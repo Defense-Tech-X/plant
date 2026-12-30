@@ -4,6 +4,7 @@ project(plant LANGUAGES CXX)
 add_library(plant STATIC
     Plant.cpp
     io/ControllerChannel.cpp
+    io/FlightSignal.cpp
     io/PointsReader.cpp
     io/ObservationChannel.cpp
     io/SessionLog.cpp
