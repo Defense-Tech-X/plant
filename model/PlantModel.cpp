@@ -74,6 +74,32 @@ void writeInput(std::ostream& out, const char* name, uint16_t neutral, bool more
         << ", \"neutral\": " << neutral << "}" << (more ? "," : "") << "\n";
 }
 
+void writeHorizontal(std::ostream& out, const char* name, const HorizontalDynamics& axis, bool more) {
+    out << "  \"" << name << "\": {\n";
+    out << "    \"deadZone\": " << axis.deadZone << ",\n";
+    out << "    \"kTilt\": " << axis.kTilt << ",\n";
+    out << "    \"delayS\": " << axis.delayS << ",\n";
+    out << "    \"lagS\": " << axis.lagS << ",\n";
+    out << "    \"kA\": " << axis.kA << ",\n";
+    out << "    \"kX\": " << axis.kX << ",\n";
+    out << "    \"trim\": " << axis.trim << ",\n";
+    out << "    \"kPlace\": " << axis.kPlace << ",\n";
+    out << "    \"kSpeed\": " << axis.kSpeed << "\n";
+    out << "  }" << (more ? "," : "") << "\n";
+}
+
+void readHorizontal(const std::string& block, HorizontalDynamics& axis) {
+    extractNumber(block, "deadZone", axis.deadZone);
+    extractNumber(block, "kTilt", axis.kTilt);
+    extractNumber(block, "delayS", axis.delayS);
+    extractNumber(block, "lagS", axis.lagS);
+    extractNumber(block, "kA", axis.kA);
+    extractNumber(block, "kX", axis.kX);
+    extractNumber(block, "trim", axis.trim);
+    extractNumber(block, "kPlace", axis.kPlace);
+    extractNumber(block, "kSpeed", axis.kSpeed);
+}
+
 } // namespace
 
 std::string PlantModel::defaultActivePath() {
@@ -104,7 +130,9 @@ std::string PlantModel::toJson() const {
     out << "    \"kU\": " << vertical_.kU << ",\n";
     out << "    \"kV\": " << vertical_.kV << ",\n";
     out << "    \"kH\": " << vertical_.kH << "\n";
-    out << "  }\n";
+    out << "  },\n";
+    writeHorizontal(out, "sideways", sideways_, true);
+    writeHorizontal(out, "forward", forward_, false);
     out << "}\n";
     return out.str();
 }
@@ -129,5 +157,8 @@ bool PlantModel::load(const std::string& path) {
         extractNumber(vertical, "kV", vertical_.kV);
         extractNumber(vertical, "kH", vertical_.kH);
     }
+
+    readHorizontal(extractBlock(text, "sideways"), sideways_);
+    readHorizontal(extractBlock(text, "forward"), forward_);
     return true;
 }

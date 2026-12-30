@@ -8,8 +8,12 @@ add_library(plant STATIC
     io/PointsReader.cpp
     io/ObservationChannel.cpp
     io/SessionLog.cpp
-    io/TrackResetRequest.cpp
+    io/TrackingRequest.cpp
+    estimate/HorizontalObserver.cpp
+    estimate/MotionEstimator.cpp
+    estimate/PictureMotion.cpp
     estimate/PointShift.cpp
+    estimate/PushLearner.cpp
     estimate/VerticalObserver.cpp
     estimate/VisualVertical.cpp
     journal/JournalReader.cpp

@@ -34,6 +34,8 @@ struct VisualFrameInput {
     uint64_t sequence = 0;
     uint64_t timestampUs = 0;
     uint16_t throttle = 0;
+    uint32_t matrixWidth = 0;
+    uint32_t matrixHeight = 0;
     const std::vector<TrackedPoint>* points = nullptr;
 };
 

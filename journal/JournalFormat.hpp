@@ -9,8 +9,9 @@
 // analysis/flightlog/journal.py mirrors this layout; change both together and bump the version.
 
 inline constexpr char kJournalMagic[4] = { 'B', 'P', 'L', 'J' };
-inline constexpr uint16_t kJournalVersion = 2;
-// Version 1 lacks the flight ending; readers still accept it.
+inline constexpr uint16_t kJournalVersion = 5;
+// Version 1 lacks the flight ending, version 2 the scene anchor and the motion channels; readers
+// still accept them.
 inline constexpr uint16_t kJournalOldestVersion = 1;
 inline constexpr const char* kJournalFileName = "journal.bin";
 
@@ -33,6 +34,10 @@ enum class JournalKind : uint16_t {
     Stick = 8,
     // u8 JournalOutcome, string phase, string message, u8 JournalEnding (version 2).
     FlightEnd = 9,
+    // No payload: the scene was anchored on the pictures before this record.
+    SceneAnchor = 10,
+    // JournalMotion: all motion channels of the last cloud, from the anchor on.
+    Motion = 11,
 };
 
 enum class JournalOutcome : uint8_t {
@@ -109,6 +114,22 @@ struct JournalVertical {
     uint8_t reserved[3];
 };
 
+struct JournalMotion {
+    uint64_t sequence;
+    // MotionChannel in its order. Version 4 had no yaw; version 3 had height, sideways, roll and a
+    // reserved field instead.
+    double heightPx;
+    double sidewaysPx;
+    double forwardPx;
+    double rollDegrees;
+    double pitchDegrees;
+    double yawDegrees;
+    float residualPx;
+    uint16_t pointsUsed;
+    uint8_t valid;
+    uint8_t reserved;
+};
+
 struct JournalStick {
     uint16_t throttle;
     uint16_t yaw;
@@ -125,4 +146,5 @@ static_assert(sizeof(JournalRecordHeader) == 16);
 static_assert(sizeof(JournalCloudHead) == 24);
 static_assert(sizeof(JournalPoint) == 20);
 static_assert(sizeof(JournalVertical) == 52);
+static_assert(sizeof(JournalMotion) == 64);
 static_assert(sizeof(JournalStick) == 10);

@@ -111,6 +111,26 @@ void JournalWriter::verticalRestart(uint64_t tUs) {
     emit(JournalKind::VerticalRestart, tUs);
 }
 
+void JournalWriter::sceneAnchor(uint64_t tUs) {
+    emit(JournalKind::SceneAnchor, tUs);
+}
+
+void JournalWriter::motion(uint64_t tUs, uint64_t sequence, const PictureMotion& motion) {
+    JournalMotion record{};
+    record.sequence = sequence;
+    record.heightPx = motion.of(MotionChannel::Height);
+    record.sidewaysPx = motion.of(MotionChannel::Sideways);
+    record.forwardPx = motion.of(MotionChannel::Forward);
+    record.rollDegrees = motion.of(MotionChannel::Roll);
+    record.pitchDegrees = motion.of(MotionChannel::Pitch);
+    record.yawDegrees = motion.of(MotionChannel::Yaw);
+    record.residualPx = static_cast<float>(motion.residualPx);
+    record.pointsUsed = clampCount(motion.pointsUsed);
+    record.valid = motion.valid ? 1 : 0;
+    put(&record, sizeof(record));
+    emit(JournalKind::Motion, tUs);
+}
+
 void JournalWriter::stick(uint64_t tUs, const ControllerStick& stick) {
     const JournalStick record{ stick.throttle, stick.yaw, stick.pitch, stick.roll, stick.flightMode, 0 };
     put(&record, sizeof(record));

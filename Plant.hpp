@@ -1,8 +1,11 @@
 #pragma once
 
+#include "control/PlaceHold.hpp"
+#include "estimate/HorizontalObserver.hpp"
+#include "estimate/MotionEstimator.hpp"
 #include "estimate/PointShift.hpp"
+#include "estimate/PushLearner.hpp"
 #include "estimate/VerticalObserver.hpp"
-#include "estimate/VisualVertical.hpp"
 #include "io/ControllerChannel.hpp"
 #include "io/ObservationChannel.hpp"
 #include "io/PointsReader.hpp"
@@ -28,6 +31,9 @@ struct PlantState {
     const PointShift* sincePrevious = nullptr;
     // Latest vertical channel report; nullptr until the first cloud after a (re)start.
     const VisualChannelReport* vertical = nullptr;
+    // All motion channels of the same cloud; nullptr until the scene is anchored.
+    const PictureMotion* motion = nullptr;
+    // vertical and motion are of this tick's cloud.
     bool verticalUpdated = false;
 };
 
@@ -42,13 +48,37 @@ struct VerticalCommand {
     double vRefPxPerSecond = 0.0;
 };
 
-// What the drone should do next tick. Axes other than vertical stay neutral in Angle mode.
+// One horizontal axis: sideways on the roll stick or ahead on the pitch stick.
+struct HorizontalCommand {
+    enum class Mode {
+        // The raw stick.
+        Stick,
+        // The model's hold law keeps the drone at the reference. Once the scene is anchored.
+        HoldPlace,
+        // The model alone moves the drone along the reference: where the drone really is, and the
+        // disturbance seen before, do not matter.
+        Forecast,
+    };
+    Mode mode = Mode::Stick;
+    uint16_t stick = kAxisCenter;
+    // The reference now and HorizontalDynamics::responseS() later.
+    HorizontalReference now;
+    HorizontalReference ahead;
+};
+
+// What the drone should do next tick. Yaw stays neutral in Angle mode. The roll and pitch sticks
+// are neutral in every tick that does not set their axis.
 struct PlantCommand {
     VerticalCommand vertical;
+    HorizontalCommand sideways;
+    HorizontalCommand forward;
+
+    HorizontalCommand& along(HorizontalAxis axis) { return axis == HorizontalAxis::Sideways ? sideways : forward; }
 };
 
 // The drone as a set of coefficients behind a narrow state()/command() loop.
-// Owns the HID controller, vision IPC and the vertical estimate; Ctrl+C parks the throttle.
+// Owns the HID controller, vision IPC and the vertical estimate; Ctrl+C cuts the throttle and
+// levels the drone.
 class Plant {
 public:
     // Returns false to leave the loop.
@@ -73,8 +103,12 @@ public:
 
     // Starts a new vertical scale, e.g. after vision redetected its points.
     void restartVertical();
-    const VisualVerticalChannel& verticalChannel() const { return vertical_; }
+    // The picture the drone now hovers at becomes the reference of all motion channels. False when
+    // the scene cannot be measured on it.
+    bool anchorScene();
     const PlantModel& model() const { return model_; }
+    // The model of the axis with kA in the px of this flight, as far as its moves have shown it.
+    HorizontalDynamics learnt(HorizontalAxis axis) const;
 
     void run(const Step& step);
     void park();
@@ -85,6 +119,25 @@ private:
     uint16_t resolveThrottle(const VerticalCommand& command, bool verticalUpdated) const;
     void logObservation(uint64_t nowUs, const ControllerStick& stick);
 
+    // What the plant keeps for each horizontal axis.
+    struct AxisState {
+        HorizontalAxis axis;
+        MotionChannel place;
+        HorizontalObserver observer;
+        PushLearner learner;
+        uint16_t stick = kAxisCenter;
+
+        void restart() {
+            observer.reset();
+            learner.reset();
+        }
+    };
+
+    HorizontalDynamics learntAlong(const AxisState& along) const;
+
+    void observeAlong(AxisState& along, uint64_t nowUs, const PictureMotion& motion) const;
+    uint16_t resolveTiltStick(const AxisState& along, const HorizontalCommand& command, bool pictureUpdated) const;
+
     PlantModel model_;
     std::mutex io_;
     std::atomic<bool> stop_{ false };
@@ -93,8 +146,10 @@ private:
     PointsReader points_;
     ObservationChannel observation_;
 
-    VisualVerticalChannel vertical_;
+    MotionEstimator estimator_;
     VerticalObserver observer_;
+    AxisState sideways_{ HorizontalAxis::Sideways, MotionChannel::Sideways, {}, {} };
+    AxisState forward_{ HorizontalAxis::Forward, MotionChannel::Forward, {}, {} };
     bool haveVertical_ = false;
     std::vector<TrackedPoint> previousPoints_;
     uint16_t throttle_ = kAxisMin;

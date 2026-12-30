@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "3",
+  "schemaVersion": "4",
   "basis": {
     "flightMode": "angle",
     "inputs": {
@@ -13,12 +13,34 @@
   },
   "sticks": {
     "liftoffThrottle": 8678,
-    "stopClimbThrottle": 8257,
+    "stopClimbThrottle": 8237,
     "climbOutThrottle": 8878
   },
   "vertical": {
-    "kU": 0.00293,
-    "kV": 0.931,
+    "kU": 0.0086,
+    "kV": 0.9,
     "kH": 0.592
+  },
+  "sideways": {
+    "deadZone": 155,
+    "kTilt": 0.0034,
+    "delayS": 0.05,
+    "lagS": 0.185,
+    "kA": 0.79,
+    "kX": 0.85,
+    "trim": -0.044,
+    "kPlace": 1.44,
+    "kSpeed": 1.8
+  },
+  "forward": {
+    "deadZone": 155,
+    "kTilt": 0.0034,
+    "delayS": 0.05,
+    "lagS": 0.185,
+    "kA": 0.72,
+    "kX": 0.67,
+    "trim": 0.049,
+    "kPlace": 1.44,
+    "kSpeed": 1.8
   }
 }

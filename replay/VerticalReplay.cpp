@@ -1,6 +1,6 @@
 #include "replay/VerticalReplay.hpp"
 
-#include "estimate/VisualVertical.hpp"
+#include "estimate/MotionEstimator.hpp"
 #include "journal/JournalWriter.hpp"
 
 #include <algorithm>
@@ -56,11 +56,14 @@ private:
             flight().startUs = entry.tUs;
             break;
         case JournalKind::VerticalRestart:
-            vertical_ = VisualVerticalChannel{};
+            estimator_ = MotionEstimator{};
             flight().restarts += 1;
             flight().firstHeight = {};
             flight().firstClimb = {};
             flight().firstDescent = {};
+            break;
+        case JournalKind::SceneAnchor:
+            estimator_.anchor();
             break;
         case JournalKind::Cloud:
             observe(entry.tUs, decodeCloud(entry));
@@ -101,12 +104,14 @@ private:
         input.sequence = cloud.head.sequence;
         input.timestampUs = cloud.head.captureTimestampUs;
         input.throttle = cloud.head.throttle;
+        input.matrixWidth = cloud.head.matrixWidth;
+        input.matrixHeight = cloud.head.matrixHeight;
         input.points = &cloud.points;
         const auto started = std::chrono::steady_clock::now();
-        vertical_.observe(input);
+        estimator_.observe(input);
         const std::chrono::duration<double, std::micro> spent = std::chrono::steady_clock::now() - started;
         current.observeUs.push_back(spent.count());
-        replayed_ = journalVertical(vertical_.latest());
+        replayed_ = journalVertical(estimator_.vertical());
         pending_ = true;
         markFirst(current.firstHeight.replayed, (replayed_.flags & kVerticalHeightValid) != 0, tUs, replayed_);
         markFirst(current.firstClimb.replayed, cleanClimb(replayed_), tUs, replayed_);
@@ -153,7 +158,7 @@ private:
     }
 
     JournalReplay result_;
-    VisualVerticalChannel vertical_;
+    MotionEstimator estimator_;
     JournalVertical replayed_{};
     bool pending_ = false;
 };

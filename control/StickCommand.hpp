@@ -18,13 +18,13 @@ inline uint16_t clampAxis(double value) {
     return static_cast<uint16_t>(rounded);
 }
 
-// Only the vertical channel is identified: yaw, pitch and roll stay at neutral, Angle mode.
-inline ControllerStick composeStick(uint16_t throttle) {
+// Yaw is not controlled yet: it stays at neutral, Angle mode.
+inline ControllerStick composeStick(uint16_t throttle, uint16_t pitch, uint16_t roll) {
     ControllerStick stick;
     stick.throttle = throttle;
     stick.yaw = kAxisCenter;
-    stick.pitch = kAxisCenter;
-    stick.roll = kAxisCenter;
+    stick.pitch = pitch;
+    stick.roll = roll;
     stick.flightMode = kFlightModeAngle;
     return stick;
 }

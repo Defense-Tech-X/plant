@@ -108,13 +108,27 @@ void Plant::attachJournal(JournalWriter* journal) {
 }
 
 void Plant::restartVertical() {
-    vertical_ = VisualVerticalChannel{};
+    estimator_ = MotionEstimator{};
     observer_.reset();
+    sideways_.restart();
+    forward_.restart();
     haveVertical_ = false;
     previousPoints_.clear();
     if (journal_ != nullptr) {
         journal_->verticalRestart(qpcNowUs());
     }
+}
+
+bool Plant::anchorScene() {
+    if (!estimator_.anchor()) {
+        return false;
+    }
+    sideways_.restart();
+    forward_.restart();
+    if (journal_ != nullptr) {
+        journal_->sceneAnchor(qpcNowUs());
+    }
+    return true;
 }
 
 void Plant::run(const Step& step) {
@@ -143,9 +157,11 @@ void Plant::run(const Step& step) {
                 input.sequence = cloud.sequence;
                 input.timestampUs = cloud.captureTimestampUs;
                 input.throttle = throttle_;
+                input.matrixWidth = cloud.matrixWidth;
+                input.matrixHeight = cloud.matrixHeight;
                 input.points = &cloud.points;
-                vertical_.observe(input);
-                const VisualChannelReport& report = vertical_.latest();
+                estimator_.observe(input);
+                const VisualChannelReport& report = estimator_.vertical();
                 observer_.update(
                     report.measurementTimestampUs,
                     report.heightValid,
@@ -153,15 +169,23 @@ void Plant::run(const Step& step) {
                     throttle_,
                     model_.sticks(),
                     model_.vertical());
+                if (const PictureMotion* motion = estimator_.motion(); motion != nullptr) {
+                    observeAlong(sideways_, state.nowUs, *motion);
+                    observeAlong(forward_, state.nowUs, *motion);
+                }
                 if (journal_ != nullptr) {
-                    journal_->vertical(state.nowUs, vertical_.latest());
+                    journal_->vertical(state.nowUs, report);
+                    if (estimator_.motion() != nullptr) {
+                        journal_->motion(state.nowUs, cloud.sequence, *estimator_.motion());
+                    }
                 }
                 haveVertical_ = true;
                 state.verticalUpdated = true;
             }
         }
         if (haveVertical_) {
-            state.vertical = &vertical_.latest();
+            state.vertical = &estimator_.vertical();
+            state.motion = estimator_.motion();
         }
         logObservation(state.nowUs, state.stick);
 
@@ -171,12 +195,56 @@ void Plant::run(const Step& step) {
             break;
         }
         throttle_ = resolveThrottle(command.vertical, state.verticalUpdated);
-        const ControllerStick next = composeStick(throttle_);
+        sideways_.stick = resolveTiltStick(sideways_, command.sideways, state.verticalUpdated);
+        forward_.stick = resolveTiltStick(forward_, command.forward, state.verticalUpdated);
+        const ControllerStick next = composeStick(throttle_, forward_.stick, sideways_.stick);
         if (!sameStick(next, state.stick) && writeStick(next) && journal_ != nullptr) {
             journal_->stick(state.nowUs, next);
         }
         Sleep(1);
     }
+}
+
+HorizontalDynamics Plant::learnt(HorizontalAxis axis) const {
+    return learntAlong(axis == HorizontalAxis::Sideways ? sideways_ : forward_);
+}
+
+HorizontalDynamics Plant::learntAlong(const AxisState& along) const {
+    HorizontalDynamics dynamics = model_.along(along.axis);
+    if (dynamics.known()) {
+        dynamics.kA = along.learner.push(dynamics);
+    }
+    return dynamics;
+}
+
+void Plant::observeAlong(AxisState& along, uint64_t nowUs, const PictureMotion& motion) const {
+    const HorizontalDynamics dynamics = learntAlong(along);
+    if (!dynamics.known()) {
+        return;
+    }
+    along.observer.update(nowUs, motion.valid, motion.of(along.place), along.stick, dynamics);
+    const HorizontalEstimate& estimate = along.observer.estimate();
+    if (motion.valid && estimate.valid) {
+        along.learner.update(nowUs, motion.of(along.place), estimate.tiltDegrees, model_.along(along.axis));
+    }
+}
+
+uint16_t Plant::resolveTiltStick(const AxisState& along, const HorizontalCommand& command, bool pictureUpdated) const {
+    if (command.mode == HorizontalCommand::Mode::Stick) {
+        return command.stick;
+    }
+    const HorizontalDynamics dynamics = learntAlong(along);
+    if (!dynamics.known()) {
+        throw std::logic_error("place hold needs the coefficients of the axis in the model");
+    }
+    if (command.mode == HorizontalCommand::Mode::Forecast) {
+        return stickOfPush(pushAlong(dynamics, command.ahead), dynamics);
+    }
+    const HorizontalEstimate& estimate = along.observer.estimate();
+    if (!pictureUpdated || !estimate.valid) {
+        return along.stick;
+    }
+    return holdTiltStick(dynamics, estimate, command.now, command.ahead);
 }
 
 uint16_t Plant::resolveThrottle(const VerticalCommand& command, bool verticalUpdated) const {
@@ -236,6 +304,8 @@ void Plant::park() {
             return;
         }
         stick.throttle = kAxisMin;
+        stick.pitch = kAxisCenter;
+        stick.roll = kAxisCenter;
         if (controller_.write(stick)) {
             parked_ = true;
         }

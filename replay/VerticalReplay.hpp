@@ -54,7 +54,7 @@ struct FlightReplay {
     double maxHeightReplayedPx = 0.0;
     // Replayed over flown height on reports where both are valid and the flown one is at least 2 px.
     std::vector<double> heightRatios;
-    // Wall time of each replayed VisualVerticalChannel::observe call, microseconds.
+    // Wall time of each replayed MotionEstimator::observe call, microseconds.
     std::vector<double> observeUs;
 };
 

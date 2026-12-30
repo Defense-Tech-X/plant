@@ -1,5 +1,6 @@
 #pragma once
 
+#include "estimate/PictureMotion.hpp"
 #include "estimate/VisualVertical.hpp"
 #include "io/ControllerChannel.hpp"
 #include "io/PointsReader.hpp"
@@ -25,6 +26,8 @@ public:
     void cloud(uint64_t tUs, const PointCloud& cloud, uint16_t throttle);
     void vertical(uint64_t tUs, const VisualChannelReport& report);
     void verticalRestart(uint64_t tUs);
+    void sceneAnchor(uint64_t tUs);
+    void motion(uint64_t tUs, uint64_t sequence, const PictureMotion& motion);
     void stick(uint64_t tUs, const ControllerStick& stick);
     void flightEnd(
         uint64_t tUs,

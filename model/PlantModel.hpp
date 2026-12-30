@@ -1,16 +1,17 @@
 #pragma once
 
+#include "model/HorizontalDynamics.hpp"
 #include "model/StickCalibration.hpp"
 #include "model/VerticalDynamics.hpp"
 
 #include <string>
 
-inline constexpr const char* kPlantModelSchemaVersion = "3";
+inline constexpr const char* kPlantModelSchemaVersion = "4";
 
 // Plant model file (plant/models/active.json): stick operating points and per-axis
 // grey-box coefficients. Read-only for the code that flies: the coefficients come from the offline
 // analysis of accepted flights (analysis/model_check.py) and are written into the file by hand.
-// Only the vertical channel is identified so far; see ROADMAP.md.
+// An axis missing in the file is not known() and cannot be held; see ROADMAP.md for what is identified.
 // "basis" in the file records the scales the coefficients are expressed in: flight mode,
 // each stick's range and neutral (ControllerProtocol), the visual step. It is not checked on load
 // yet; toJson writes the current constants.
@@ -27,7 +28,13 @@ public:
 
     const VerticalDynamics& vertical() const { return vertical_; }
 
+    const HorizontalDynamics& along(HorizontalAxis axis) const {
+        return axis == HorizontalAxis::Sideways ? sideways_ : forward_;
+    }
+
 private:
     StickCalibration sticks_{};
     VerticalDynamics vertical_{};
+    HorizontalDynamics sideways_{};
+    HorizontalDynamics forward_{};
 };
