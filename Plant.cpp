@@ -191,12 +191,7 @@ uint16_t Plant::resolveThrottle(const VerticalCommand& command, bool verticalUpd
         return throttle_;
     }
     return holdThrottle(
-        model_.sticks(),
-        model_.vertical(),
-        estimate.heightPx,
-        command.hRefPx,
-        estimate.speedPxPerSecond,
-        command.vRefPxPerSecond);
+        model_.sticks(), model_.vertical(), estimate, command.hRefPx, command.vRefPxPerSecond);
 }
 
 void Plant::logObservation(uint64_t nowUs, const ControllerStick& stick) {

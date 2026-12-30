@@ -80,15 +80,6 @@ std::string PlantModel::defaultActivePath() {
     return "plant/models/active.json";
 }
 
-bool PlantModel::save(const std::string& path) const {
-    std::ofstream out(path, std::ios::binary);
-    if (!out) {
-        return false;
-    }
-    out << toJson();
-    return static_cast<bool>(out);
-}
-
 std::string PlantModel::toJson() const {
     std::ostringstream out;
     out << "{\n";

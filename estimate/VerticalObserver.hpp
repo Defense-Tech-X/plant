@@ -20,7 +20,8 @@ struct VerticalEstimate {
 
 // Speed observer of the vertical model: the height is measured, the speed is estimated.
 //   h' = v,  v' = kU*(u - uEq) - kV*v + d,  d' = 0,  corrected by the measured height.
-// d takes up a constant acceleration the model misses, so it does not bias the speed.
+// d takes up a constant acceleration the model misses, so it does not bias the speed; the hold law
+// cancels it.
 // Mirrors analysis/vertical/observer.py.
 class VerticalObserver {
 public:

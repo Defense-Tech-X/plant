@@ -12,13 +12,13 @@
     "motionThresholdPx": 1
   },
   "sticks": {
-    "liftoffThrottle": 11753,
-    "stopClimbThrottle": 11739,
-    "climbOutThrottle": 11990
+    "liftoffThrottle": 8678,
+    "stopClimbThrottle": 8257,
+    "climbOutThrottle": 8878
   },
   "vertical": {
-    "kU": 0.00123,
-    "kV": 0.519,
+    "kU": 0.00293,
+    "kV": 0.931,
     "kH": 0.592
   }
 }
