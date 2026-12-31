@@ -1,14 +1,18 @@
 #include "estimate/HorizontalObserver.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
-// How fast a wind changes: the square of the change of its push over a second, px^2/s^5.
-inline constexpr double kGusts = 15.0;
+// How fast the disturbance may change: the square of the change over a second, px^2/s^5. Near the place
+// the model expects, and far from it. Near it a filter as fast as the far one would take every error
+// of the picture for a push.
+inline constexpr double kChangesNear = 0.1;
+inline constexpr double kChangesFar = 15.0;
 // The same for what the model misses otherwise, on the speed, px^2/s^3.
 inline constexpr double kModelSlips = 0.05;
-// How far a well seen place is trusted, px^2*s. Set with kGusts for the margin of the hold law: the px
+// How far a well seen place is trusted, px^2*s. Set with kChangesFar for the margin of the hold law: the px
 // of a flight may be 40 % larger or smaller than those of the model, and a filter that follows the
 // place faster swings the drone then (1719668965336); a slower one learns of a gust too late.
 inline constexpr double kPlaceErrors = 0.01;
@@ -22,6 +26,10 @@ inline constexpr double kFirstDisturbanceVariance = 9.0;
 inline constexpr double kFirstPlacePerDegreeVariance = 0.0004;
 
 inline constexpr uint64_t kForecastStepUs = 5000;
+
+double disturbanceChanges(double departure) {
+    return kChangesNear * std::pow(kChangesFar / kChangesNear, departure);
+}
 
 void advance(HorizontalEstimate& estimate, double tiltDegrees, double dt, const HorizontalDynamics& axis) {
     const double acceleration =
@@ -61,7 +69,7 @@ void HorizontalObserver::update(
     lastTiltDegrees_ = tiltDegrees;
     estimate_.tiltDegrees = tiltDegrees;
     if (placeValid) {
-        correct(placePx, (kPlaceErrors + placeVariance * kErrorsAlikeS) / dt, tiltDegrees);
+        correct(placePx, (kPlaceErrors + placeVariance * kErrorsAlikeS) / dt, tiltDegrees, dt);
     }
 }
 
@@ -90,11 +98,11 @@ void HorizontalObserver::spread(double dt, const HorizontalDynamics& axis) {
         }
     }
     next[1][1] += kModelSlips * dt;
-    next[2][2] += kGusts * dt;
+    next[2][2] += disturbanceChanges(estimate_.departure) * dt;
     covariance_ = next;
 }
 
-void HorizontalObserver::correct(double placePx, double variance, double tiltDegrees) {
+void HorizontalObserver::correct(double placePx, double variance, double tiltDegrees, double dt) {
     // How each state changes with the measured place.
     std::array<double, kStates> across{};
     for (size_t row = 0; row < kStates; ++row) {
@@ -102,6 +110,8 @@ void HorizontalObserver::correct(double placePx, double variance, double tiltDeg
     }
     const double total = across[0] + across[3] * tiltDegrees + variance;
     const double error = placePx - estimate_.placePx - placePerDegree_ * tiltDegrees;
+    departure_.add(error, dt);
+    estimate_.departure = departure_.strength();
     estimate_.placePx += across[0] / total * error;
     estimate_.speedPxPerSecond += across[1] / total * error;
     estimate_.disturbance += across[2] / total * error;

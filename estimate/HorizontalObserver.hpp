@@ -1,5 +1,6 @@
 #pragma once
 
+#include "estimate/Departure.hpp"
 #include "estimate/StickTilt.hpp"
 #include "model/HorizontalDynamics.hpp"
 
@@ -14,6 +15,8 @@ struct HorizontalEstimate {
     double disturbance = 0.0;
     // The tilt the sticks give at that moment, degrees.
     double tiltDegrees = 0.0;
+    // How far the drone has left the place the model expects, 0 to 1 (Departure::strength).
+    double departure = 0.0;
 };
 
 // Place, speed and disturbance of one axis: a Kalman filter over the model
@@ -21,6 +24,9 @@ struct HorizontalEstimate {
 // and the measured place, x + c*tilt. c is what the inaccuracy of the camera and of the depths adds:
 // up to 0.015 px per degree, another one in every flight. A law that took it for a way of the drone
 // would swing the drone after its own tilts, so the filter finds c along with the rest.
+//
+// How fast the filter answers grows with the departure of the drone: near the place the model expects
+// the model is believed and the sticks rest, farther off the place seen is.
 //
 // A place seen well is followed at once; one seen badly, when the drone leans back and loses sight of
 // the ground, hardly moves the estimate, which goes on by the tilt sent and the wind known before.
@@ -50,12 +56,13 @@ private:
     using Covariance = std::array<std::array<double, kStates>, kStates>;
 
     void spread(double dt, const HorizontalDynamics& axis);
-    void correct(double placePx, double variance, double tiltDegrees);
+    void correct(double placePx, double variance, double tiltDegrees, double dt);
 
     HorizontalEstimate estimate_;
     double placePerDegree_ = 0.0;
     // Of place, speed, disturbance and placePerDegree_.
     Covariance covariance_{};
+    Departure departure_;
     uint64_t lastUs_ = 0;
     double lastTiltDegrees_ = 0.0;
 };

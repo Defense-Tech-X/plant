@@ -40,6 +40,8 @@ models/      active.json, the active model (schema 4)
 
 **`HorizontalObserver`** is a Kalman filter over the model with four unknowns: place, speed, the disturbance \(d\) (the wind) and the px of false place per degree of tilt. The camera and the depths are never exact, each flight leaves up to 0.015 px per degree, and a law that took that for a way of the drone would swing it after its own tilts.
 
+**`Departure`** sets how strongly the drone is held: how far it is from the place the model expects and how fast it leaves it (the distance 0.1 s ahead). It is one law for calm air and for wind, without a memory of what was before. Up to 0.10 px the model is believed: such errors are the picture's own, and following them shakes the drone by half a degree for 5 mm. There the filter is slow, and the law damps the speed almost in full but draws the drone to its place with a third of the force (`kSpeedNear`, `kPlaceNear`). From 0.15 px on both answer in full, in between smoothly. Softer still is worse: the drone then wanders with a period of 5-8 s (1755456305036).
+
 The gains, the speed of the filter and the lead are chosen together, for a drone whose \(k_a\) is 0.75-1.4 of the model's: the px differ that much between flights. **Late estimates eat the same margin.** Healthy are 120-190 estimates per second, 8-15 ms old; at 20-50 ms the drone swings.
 
 **`PushLearner`** finds \(k_a\) in the px of the flight, for `Forecast` only. It fits every 6 s of flight and learns in calm air only: a gust that tilts the drone looks like a push that does not work. `Plant::learnt` gives the result.
@@ -75,6 +77,7 @@ What the way to a hold in a wind of 30 has taught (2026-12-31); the numbers are 
 - **One disturbance stands for all the model does not know.** Estimated in flight and cancelled by the law, it takes care of the wind, an inexact hover throttle and the battery alike.
 - **In a wind the reaction time decides, not the balance.** The mean offset is near zero, the largest ones come while a strong gust grows. A forecast over the delay, a tilt lead and a fast filter helped; without them there is no margin for gains this stiff.
 - **Gain and late estimates spend the same margin.** Make the estimate faster before the law stiffer.
+- **In calm air the drone shakes itself.** The picture errs by 0.02 px, and a law stiff enough for gusts turns that into half a degree of tilt. Believing the model near the expected place took the shaking down three to five times; softer still, the drone wanders.
 - **A swinging drone is first of all a wrong estimate:** late, with a wrong camera center, or with depths that assume a vertical climb. The gains come last.
 - **The hold must not depend on the push per degree being exact.** It is made for 0.75-1.4 of the model's. A push learnt in gusts is wrong, so only the blind forecast uses the learnt one.
 - **The tilt is almost used up:** a side wind of 30 takes up to 23.6 of the 25 degrees. A stronger wind needs a larger limit, and there the camera begins to lose the ground.

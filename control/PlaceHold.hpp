@@ -24,6 +24,15 @@ inline constexpr double kNoseUpLimitDegrees = 20.0;
 // times makes it follow faster. It buys the hold law its margin.
 inline constexpr double kTiltLead = 1.8;
 
+// Shares of kPlace and kSpeed near the place the model expects. The law mostly damps the speed there and
+// draws the drone to its place gently: the full gains would answer the errors of the picture with tilts.
+inline constexpr double kPlaceNear = 0.33;
+inline constexpr double kSpeedNear = 0.77;
+
+inline double shareAt(double departure, double shareNear) {
+    return shareNear + (1.0 - shareNear) * departure;
+}
+
 inline double heldTilt(double tiltDegrees, HorizontalAxis along) {
     const double back = along == HorizontalAxis::Forward ? kNoseUpLimitDegrees : kTiltLimitDegrees;
     return std::clamp(tiltDegrees, -back, kTiltLimitDegrees);
@@ -40,7 +49,7 @@ inline double tiltOfPush(double pushPxPerSecond2, const HorizontalDynamics& axis
 }
 
 // The push along the reference plus a correction for the disturbance and for where the drone really is:
-//   - d - kPlace*(x - x_ref) - kSpeed*(v - v_ref)
+//   - d - kPlace*(x - x_ref) - kSpeed*(v - v_ref), both gains by their shares
 // The stick acts delayS later and the push comes responseS() later. So `estimate` is the forecast of
 // the drone for the first moment, `soon` the reference then, and the push of the reference is taken
 // from `ahead`, the reference at the second one.
@@ -50,8 +59,10 @@ inline uint16_t holdTiltStick(
     const HorizontalEstimate& estimate,
     const HorizontalReference& soon,
     const HorizontalReference& ahead) {
-    const double correction = estimate.disturbance + axis.kPlace * (estimate.placePx - soon.placePx) +
-        axis.kSpeed * (estimate.speedPxPerSecond - soon.speedPxPerSecond);
+    const double place = shareAt(estimate.departure, kPlaceNear) * axis.kPlace;
+    const double speed = shareAt(estimate.departure, kSpeedNear) * axis.kSpeed;
+    const double correction = estimate.disturbance + place * (estimate.placePx - soon.placePx) +
+        speed * (estimate.speedPxPerSecond - soon.speedPxPerSecond);
     const double wanted = tiltOfPush(pushAlong(axis, ahead) - correction, axis, along);
     return stickOfTilt(estimate.tiltDegrees + kTiltLead * (wanted - estimate.tiltDegrees), axis);
 }
