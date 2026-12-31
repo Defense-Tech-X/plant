@@ -20,12 +20,20 @@ models/      active.json, the active model (schema 4)
 
 ## Model
 
-`models/active.json` is **read-only for the code**: `PlantModel` can load it and print it, but neither change nor save it. The coefficients come from `analysis/model_check.py` and `analysis/horizontal_check.py` over accepted flights and are written by hand (`ROADMAP.md`, «Как строится модель»).
+`models/active.json` is **read-only for the code**: `PlantModel` can load it and print it, but neither change nor save it. The coefficients come from `analysis/model_check.py` and `analysis/horizontal_check.py` over accepted flights and are written by hand (`README.md` of the project, «Методика»).
 
 - `sticks`: `liftoffThrottle` (\(u_{lift}\)), the least throttle that lifts the drone off the ground; `stopClimbThrottle` (\(u_{eq}\)), hover in free air; `climbOutThrottle` (\(u_{climb}\)), the takeoff throttle.
 - `vertical`: `kU`, `kV` of \(\dot v = k_u(u - u_{eq}) - k_v v\) and `kH` of the hold law.
 - `sideways`, `forward`: `deadZone`, `kTilt`, `delayS`, `lagS` from the stick to the tilt, `kA`, `kX`, `trim` from the tilt to the place, `kPlace`, `kSpeed` of the hold law (`model/HorizontalDynamics.hpp`).
 - `basis`: the scales they are expressed in; not checked on load yet.
+
+What is known of the numbers (2026-12-31):
+
+- **Height:** \(k_u\) stays within 0.0084-0.0088 whichever of the eight fitted flights is left out. The forecast errs by 0.35, 0.74 and 1.21 px after 1, 2 and 3 s. The thrust is slightly bent (\(k_u(w + 1.6\cdot10^{-4}w^2)\), \(w = u - u_{eq}\)); the law leaves that out, a quiet throttle does not show it.
+- **Hover throttle** grows as the battery drains, by about 70 counts a minute. The hold law cancels it, the model does not describe it. `climbOutThrottle` is set by hand, no experiment checks it.
+- **Tilt:** 3.4° per 1000 counts beyond the dead zone of 155, checked up to ±20° with an error of 0.6°. Both horizontal axes share one set of numbers, only the trim differs.
+- **Push:** `kA` 0.85 px/s² per degree is the middle of 0.70-1.2 found in calm flights. There is no threshold in it.
+- **Forecast alone** (`blind_move`), 8 px in 9.5 s: 0.1-1.1 px off along the way, 0.9-1.4 px across. A tilt that is 0.05-0.1° off is enough for that.
 
 ### Hold laws
 
@@ -50,7 +58,7 @@ The gains, the speed of the filter and the lead are chosen together, for a drone
 
 The picture moves for several reasons at once, and one estimated alone takes the others for its own: a drone tilted to the right used to read as lower. So `MotionEstimator` solves all channels together and every consumer reads its own (`PictureMotion.hpp`).
 
-**Scene:** the direction of every point from the drone and its depth, in px of visual height. **Channels:** `Height`, `Sideways`, `Forward`, px from the takeoff point; `Roll`, `Pitch`, `Yaw`, degrees; right, nose down and ahead are positive. `CameraPose` puts the camera where the six values say and projects the points exactly; the channels are found by weighted least squares on the places of the points, starting from the picture before. Every point has its own trust, learnt from what it leaves unexplained (`PointNoise`). A new channel is a new entry in `MotionChannel` and its part in the pose.
+**Scene:** the direction of every point from the drone and its depth, in px of visual height. On the present track about 80 of 120 points are clouds, too far to show a way: they hold the tilt and the heading, the place rests on things 90-160 px away. **Channels:** `Height`, `Sideways`, `Forward`, px from the takeoff point; `Roll`, `Pitch`, `Yaw`, degrees; right, nose down and ahead are positive. `CameraPose` puts the camera where the six values say and projects the points exactly; the channels are found by weighted least squares on the places of the points, starting from the picture before. Every point has its own trust, learnt from what it leaves unexplained (`PointNoise`). A new channel is a new entry in `MotionChannel` and its part in the pose.
 
 - **Camera** (`kCamera`): a pinhole, focal length 113.3 px, looking 35.0° up, its axis 0.75 px left and 0.95 px above the middle of the matrix. The simulator's quad settings (field of view 109°, camera angle 35°) give the start, the rest is fitted on hard swings of the sticks. The center matters: 1 px off reads a tilt of 20° as a way of 1-2 px.
 - **Heading:** points at like distances hardly tell a turn from a way sideways. With the yaw stick neutral the heading only changes by the roll times the change of the pitch, so the estimate leans on that and lets the points correct it within a few seconds.
@@ -63,6 +71,10 @@ The estimate relies on every point belonging to the scene and staying on its spo
 
 Checked against the pictures themselves (`analysis/film_check.py`): in calm air and in a wind of 30 from the side the estimate and the film differ by 0.1-0.3 px at the place of the takeoff, in a wind from behind by 0.3-0.4 px; at the end of a way of 8 px by 0.2-0.5 px.
 
+### Vertical speed
+
+The measured one is the slope of the height over the last 0.2 s (`kSpeedWindowUs`). It starts `VerticalObserver` and feeds the crash guard and the takeoff of `calibrate`; the hold laws take their speeds from the observers, new with every estimate.
+
 ### Height at the takeoff
 
 The scale of visual height locks once a reference point has moved down by `kMotionThresholdPx`. The fit uses the reference frame and the frames of the last second, so `observe` does not grow with the flight.
@@ -71,7 +83,7 @@ The scale is set by the points locked first: another moment of locking gives the
 
 ## Conclusions
 
-What the way to a hold in a wind of 30 has taught (2026-12-31); the numbers are in `ROADMAP.md`, «Удержание на ветру».
+What the way to a hold in a wind of 30 has taught (2026-12-31); the flights are in `sessions/FLIGHTS.md`.
 
 - **One form fits every axis:** stick, tilt or thrust, acceleration, way, with a drag and a delay. A new channel starts from it.
 - **One disturbance stands for all the model does not know.** Estimated in flight and cancelled by the law, it takes care of the wind, an inexact hover throttle and the battery alike.
