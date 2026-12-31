@@ -1,99 +1,88 @@
 #include "estimate/MotionEstimator.hpp"
 
-#include <algorithm>
 #include <cmath>
-#include <unordered_map>
 
 namespace {
 
-// The takeoff takes its scale from the points that move first, so it depends on which points there
+// The liftoff takes its scale from the points that move first, so it depends on which points there
 // are. The strongest ones, which come first in the cloud, lie on the near things; with the weaker
 // ones of the horizon among them a nod of the drone at the liftoff was taken for the climb and the
 // height read 20 times too large (1686111120512).
-inline constexpr size_t kTakeoffPoints = 100;
-inline constexpr size_t kMinAnchorPictures = 10;
-// Lower than this the shift between the two pictures is too small to measure the depths.
+inline constexpr size_t kLiftoffPoints = 100;
+// Up to here the px of height are taken from the liftoff.
+inline constexpr double kScaleHeightPx = 3.5;
+// Lower than this the pictures differ too little to know the depths.
 inline constexpr double kMinAnchorHeightPx = 3.0;
 // VisualChannelReport::normalizationVersion of a height solved together with the other channels.
-inline constexpr int kJointHeightVersion = 6;
-
-struct MeanPlace {
-    double x = 0.0;
-    double y = 0.0;
-    size_t pictures = 0;
-};
+inline constexpr int kJointHeightVersion = 7;
 
 } // namespace
 
-void MotionEstimator::observe(const VisualFrameInput& frame) {
-    matrixWidth_ = frame.matrixWidth;
-    matrixHeight_ = frame.matrixHeight;
-    if (ground_.empty()) {
-        ground_ = *frame.points;
-        for (size_t i = kTakeoffPoints; i < ground_.size(); ++i) {
-            weakPoints_.insert(ground_[i].id);
+void MotionEstimator::observe(const VisualFrameInput& frame, const SentTilt& sent) {
+    if (scene_) {
+        observeScene(frame);
+    } else if (takeoff_) {
+        observeLiftoff(frame);
+        observeTakeoff(frame, sent);
+    } else {
+        observeResting(frame);
+        observeLiftoff(frame);
+        if (liftoff_.latest().heightValid) {
+            const PicturePlace center{ frame.matrixWidth / 2.0 + kCamera.centerX, frame.matrixHeight / 2.0 + kCamera.centerY };
+            takeoff_.emplace(center, restingPicture());
+            observeTakeoff(frame, sent);
         }
     }
-    if (scene_) {
-        solveScene(frame);
-    } else {
-        observeTakeoff(frame);
-    }
-    remember(frame);
+    last_ = *frame.points;
+    lastUs_ = frame.timestampUs;
 }
 
 bool MotionEstimator::anchor() {
-    if (recent_.size() < kMinAnchorPictures) {
+    if (scene_ || !takeoff_ || !scaleKnown_ || !motion_.valid || motion_.of(MotionChannel::Height) < kMinAnchorHeightPx) {
         return false;
     }
-    double heightSum = 0.0;
-    std::unordered_map<TrackId, MeanPlace> places;
-    for (const Picture& picture : recent_) {
-        if (!picture.heightValid) {
-            return false;
-        }
-        heightSum += picture.heightPx;
-        for (const TrackedPoint& point : picture.points) {
-            MeanPlace& place = places[point.id];
-            place.x += point.x;
-            place.y += point.y;
-            place.pictures += 1;
-        }
-    }
-    const double heightPx = heightSum / static_cast<double>(recent_.size());
-    if (heightPx < kMinAnchorHeightPx) {
-        return false;
-    }
-
-    Scene scene;
-    scene.center = { matrixWidth_ / 2.0, matrixHeight_ / 2.0 };
-    for (const TrackedPoint& ground : ground_) {
-        const auto found = places.find(ground.id);
-        if (ground.id == 0 || found == places.end() || found->second.pictures != recent_.size()) {
-            continue;
-        }
-        const double x = found->second.x / static_cast<double>(recent_.size());
-        const double y = found->second.y / static_cast<double>(recent_.size());
-        scene.points.push_back(scenePointFrom(
-            ground.id,
-            { ground.x - scene.center.x, ground.y - scene.center.y },
-            { x - scene.center.x, y - scene.center.y },
-            heightPx));
-    }
+    Scene scene = takeoff_->seenFrom(last_);
     if (scene.points.size() < kMinScenePoints) {
         return false;
     }
-
-    report_ = vertical();
     scene_ = std::move(scene);
-    anchorHeightPx_ = heightPx;
-    for (const Picture& picture : recent_) {
-        measureMotion(picture.timestampUs, picture.points);
-    }
     return true;
 }
 
-void MotionEstimator::observeTakeoff(const VisualFrameInput& frame) {
+// The mean picture of the drone that stands with the throttle at zero; the propellers nod it.
+void MotionEstimator::observeResting(const VisualFrameInput& frame) {
+    if (ground_.empty()) {
+        ground_ = *frame.points;
+        for (size_t i = kLiftoffPoints; i < ground_.size(); ++i) {
+            weakPoints_.insert(ground_[i].id);
+        }
+    }
+    if (frame.throttle != 0) {
+        return;
+    }
+    for (const TrackedPoint& point : *frame.points) {
+        MeanPlace& place = resting_[point.id];
+        place.x += point.x;
+        place.y += point.y;
+        place.pictures += 1;
+    }
+}
+
+std::vector<TrackedPoint> MotionEstimator::restingPicture() const {
+    std::vector<TrackedPoint> picture = ground_;
+    for (TrackedPoint& point : picture) {
+        if (const auto found = resting_.find(point.id); found != resting_.end()) {
+            point.x = static_cast<float>(found->second.x / found->second.pictures);
+            point.y = static_cast<float>(found->second.y / found->second.pictures);
+        }
+    }
+    return picture;
+}
+
+void MotionEstimator::observeLiftoff(const VisualFrameInput& frame) {
+    if (scaleKnown_) {
+        return;
+    }
     std::vector<TrackedPoint> strongest;
     strongest.reserve(frame.points->size());
     for (const TrackedPoint& point : *frame.points) {
@@ -101,22 +90,48 @@ void MotionEstimator::observeTakeoff(const VisualFrameInput& frame) {
             strongest.push_back(point);
         }
     }
-    VisualFrameInput takeoff = frame;
-    takeoff.points = &strongest;
-    takeoff_.observe(takeoff);
+    VisualFrameInput liftoff = frame;
+    liftoff.points = &strongest;
+    liftoff_.observe(liftoff);
 }
 
-void MotionEstimator::remember(const VisualFrameInput& frame) {
-    const VisualChannelReport& report = vertical();
-    recent_.push_back({ frame.timestampUs, report.heightValid, report.visualHeightPx, *frame.points });
-    while (frame.timestampUs - recent_.front().timestampUs > kAnchorWindowUs) {
-        recent_.pop_front();
+void MotionEstimator::observeTakeoff(const VisualFrameInput& frame, const SentTilt& sent) {
+    const VisualChannelReport& liftoff = liftoff_.latest();
+    std::optional<double> height;
+    if (!scaleKnown_ && liftoff.heightValid) {
+        height = liftoff.visualHeightPx;
+    }
+    takeoff_->observe(frame.timestampUs, *frame.points, sent, height);
+    motion_ = takeoff_->motion();
+    if (!motion_.valid) {
+        return;
+    }
+    solved_ = motion_.values;
+    rememberHeight(frame.timestampUs);
+    if (motion_.of(MotionChannel::Height) >= kScaleHeightPx) {
+        scaleKnown_ = true;
+    }
+    report(frame);
+}
+
+void MotionEstimator::observeScene(const VisualFrameInput& frame) {
+    motion_ = solveMotion(*scene_, *frame.points, solved_);
+    if (motion_.valid) {
+        learnNoise(*scene_, *frame.points, motion_, static_cast<double>(frame.timestampUs - lastUs_) / 1.0e6);
+        solved_ = motion_.values;
+        rememberHeight(frame.timestampUs);
+    }
+    report(frame);
+}
+
+void MotionEstimator::rememberHeight(uint64_t timestampUs) {
+    heights_.push_back({ timestampUs, motion_.of(MotionChannel::Height) });
+    while (timestampUs - heights_.front().timestampUs > kSpeedWindowUs) {
+        heights_.pop_front();
     }
 }
 
-void MotionEstimator::solveScene(const VisualFrameInput& frame) {
-    measureMotion(frame.timestampUs, *frame.points);
-
+void MotionEstimator::report(const VisualFrameInput& frame) {
     report_ = VisualChannelReport{};
     report_.flightId = frame.flightId;
     report_.sequence = frame.sequence;
@@ -135,19 +150,6 @@ void MotionEstimator::solveScene(const VisualFrameInput& frame) {
     report_.visualHeightPx = motion_.of(MotionChannel::Height);
     report_.quality = 1.0 / (1.0 + motion_.residualPx);
     measureSpeed();
-}
-
-void MotionEstimator::measureMotion(uint64_t timestampUs, const std::vector<TrackedPoint>& points) {
-    motion_ = solveMotion(*scene_, points, solved_);
-    if (!motion_.valid) {
-        return;
-    }
-    solved_ = motion_.values;
-    motion_.of(MotionChannel::Height) += anchorHeightPx_;
-    heights_.push_back({ timestampUs, motion_.of(MotionChannel::Height) });
-    while (timestampUs - heights_.front().timestampUs > kSpeedWindowUs) {
-        heights_.pop_front();
-    }
 }
 
 // The slope of the height over the speed window.

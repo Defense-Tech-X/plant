@@ -9,11 +9,15 @@ add_library(plant STATIC
     io/ObservationChannel.cpp
     io/SessionLog.cpp
     io/TrackingRequest.cpp
+    estimate/Camera.cpp
     estimate/HorizontalObserver.cpp
     estimate/MotionEstimator.cpp
     estimate/PictureMotion.cpp
     estimate/PointShift.cpp
     estimate/PushLearner.cpp
+    estimate/StickTilt.cpp
+    estimate/SceneSolver.cpp
+    estimate/TakeoffScene.cpp
     estimate/VerticalObserver.cpp
     estimate/VisualVertical.cpp
     journal/JournalReader.cpp

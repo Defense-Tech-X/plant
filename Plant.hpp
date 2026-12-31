@@ -5,6 +5,7 @@
 #include "estimate/MotionEstimator.hpp"
 #include "estimate/PointShift.hpp"
 #include "estimate/PushLearner.hpp"
+#include "estimate/StickTilt.hpp"
 #include "estimate/VerticalObserver.hpp"
 #include "io/ControllerChannel.hpp"
 #include "io/ObservationChannel.hpp"
@@ -31,7 +32,8 @@ struct PlantState {
     const PointShift* sincePrevious = nullptr;
     // Latest vertical channel report; nullptr until the first cloud after a (re)start.
     const VisualChannelReport* vertical = nullptr;
-    // All motion channels of the same cloud; nullptr until the scene is anchored.
+    // All motion channels of the same cloud; nullptr until the way of the drone is seen, soon after
+    // the liftoff.
     const PictureMotion* motion = nullptr;
     // vertical and motion are of this tick's cloud.
     bool verticalUpdated = false;
@@ -53,7 +55,7 @@ struct HorizontalCommand {
     enum class Mode {
         // The raw stick.
         Stick,
-        // The model's hold law keeps the drone at the reference. Once the scene is anchored.
+        // The model's hold law keeps the drone at the reference, once its way is seen; neutral before.
         HoldPlace,
         // The model alone moves the drone along the reference: where the drone really is, and the
         // disturbance seen before, do not matter.
@@ -61,8 +63,9 @@ struct HorizontalCommand {
     };
     Mode mode = Mode::Stick;
     uint16_t stick = kAxisCenter;
-    // The reference now and HorizontalDynamics::responseS() later.
-    HorizontalReference now;
+    // The reference HorizontalDynamics::delayS from now, when the stick acts, and responseS() from
+    // now, when the push comes.
+    HorizontalReference soon;
     HorizontalReference ahead;
 };
 
@@ -117,17 +120,21 @@ private:
     bool readStick(ControllerStick& stick);
     bool writeStick(const ControllerStick& stick);
     uint16_t resolveThrottle(const VerticalCommand& command, bool verticalUpdated) const;
+    // Counts the present tilt takes from the lift.
+    double throttleForPresentTilt() const;
     void logObservation(uint64_t nowUs, const ControllerStick& stick);
 
     // What the plant keeps for each horizontal axis.
     struct AxisState {
         HorizontalAxis axis;
         MotionChannel place;
+        StickTilt tilt;
         HorizontalObserver observer;
         PushLearner learner;
         uint16_t stick = kAxisCenter;
 
         void restart() {
+            tilt.reset();
             observer.reset();
             learner.reset();
         }
@@ -135,8 +142,11 @@ private:
 
     HorizontalDynamics learntAlong(const AxisState& along) const;
 
+    // Where the sticks put the drone's tilt by the picture at nowUs.
+    SentTilt sentTilt(uint64_t nowUs);
     void observeAlong(AxisState& along, uint64_t nowUs, const PictureMotion& motion) const;
-    uint16_t resolveTiltStick(const AxisState& along, const HorizontalCommand& command, bool pictureUpdated) const;
+    uint16_t resolveTiltStick(
+        const AxisState& along, uint64_t nowUs, const HorizontalCommand& command, bool pictureUpdated) const;
 
     PlantModel model_;
     std::mutex io_;
@@ -148,8 +158,8 @@ private:
 
     MotionEstimator estimator_;
     VerticalObserver observer_;
-    AxisState sideways_{ HorizontalAxis::Sideways, MotionChannel::Sideways, {}, {} };
-    AxisState forward_{ HorizontalAxis::Forward, MotionChannel::Forward, {}, {} };
+    AxisState sideways_{ HorizontalAxis::Sideways, MotionChannel::Sideways, {}, {}, {} };
+    AxisState forward_{ HorizontalAxis::Forward, MotionChannel::Forward, {}, {}, {} };
     bool haveVertical_ = false;
     std::vector<TrackedPoint> previousPoints_;
     uint16_t throttle_ = kAxisMin;

@@ -27,7 +27,8 @@ class VerticalObserver {
 public:
     void reset() { *this = VerticalObserver{}; }
 
-    // One report of the visual channel at timestampUs with the throttle in force now. The throttle
+    // One report of the visual channel at timestampUs with the throttle in force now, less
+    // what a tilted drone needs of it (control/TiltLift.hpp). The throttle
     // of the previous report, held since, moves the model forward; a valid height corrects it.
     // Starts at the first valid height with the speed measured there: a drone seen for the first time
     // on its takeoff is already climbing.

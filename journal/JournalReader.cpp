@@ -114,6 +114,11 @@ JournalVertical decodeVertical(const JournalEntry& entry) {
     return cursor.take<JournalVertical>();
 }
 
+JournalStick decodeStick(const JournalEntry& entry) {
+    PayloadCursor cursor(entry);
+    return cursor.take<JournalStick>();
+}
+
 JournalFlightEnd decodeFlightEnd(const JournalEntry& entry) {
     PayloadCursor cursor(entry);
     JournalFlightEnd end;

@@ -22,6 +22,8 @@ public:
     // Tolerant reader: unknown keys (older schemas) are ignored.
     // Returns false only when the file is missing or empty.
     bool load(const std::string& path);
+    // The same from the text of such a file, e.g. the model a journal starts with.
+    bool read(const std::string& text);
     std::string toJson() const;
 
     const StickCalibration& sticks() const { return sticks_; }

@@ -26,21 +26,21 @@
     "kTilt": 0.0034,
     "delayS": 0.05,
     "lagS": 0.185,
-    "kA": 0.79,
-    "kX": 0.85,
+    "kA": 0.85,
+    "kX": 0.76,
     "trim": -0.044,
-    "kPlace": 1.44,
-    "kSpeed": 1.8
+    "kPlace": 6.0,
+    "kSpeed": 6.5
   },
   "forward": {
     "deadZone": 155,
     "kTilt": 0.0034,
     "delayS": 0.05,
     "lagS": 0.185,
-    "kA": 0.72,
-    "kX": 0.67,
-    "trim": 0.049,
-    "kPlace": 1.44,
-    "kSpeed": 1.8
+    "kA": 0.85,
+    "kX": 0.76,
+    "trim": 0.061,
+    "kPlace": 6.0,
+    "kSpeed": 6.5
   }
 }

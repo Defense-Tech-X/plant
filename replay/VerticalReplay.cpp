@@ -1,7 +1,9 @@
 #include "replay/VerticalReplay.hpp"
 
 #include "estimate/MotionEstimator.hpp"
+#include "estimate/StickTilt.hpp"
 #include "journal/JournalWriter.hpp"
+#include "model/PlantModel.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -49,6 +51,7 @@ private:
         switch (entry.kind) {
         case JournalKind::Session:
             result_.session = decodeSession(entry);
+            model_.read(result_.session.modelJson);
             break;
         case JournalKind::FlightStart:
             result_.flights.emplace_back();
@@ -57,6 +60,8 @@ private:
             break;
         case JournalKind::VerticalRestart:
             estimator_ = MotionEstimator{};
+            roll_.tilt.reset();
+            pitch_.tilt.reset();
             flight().restarts += 1;
             flight().firstHeight = {};
             flight().firstClimb = {};
@@ -70,6 +75,10 @@ private:
             break;
         case JournalKind::Vertical:
             compare(entry.tUs, decodeVertical(entry));
+            break;
+        case JournalKind::Stick:
+            roll_.stick = decodeStick(entry).roll;
+            pitch_.stick = decodeStick(entry).pitch;
             break;
         case JournalKind::FlightEnd:
             flight().ended = true;
@@ -108,9 +117,12 @@ private:
         input.matrixHeight = cloud.head.matrixHeight;
         input.points = &cloud.points;
         const auto started = std::chrono::steady_clock::now();
-        estimator_.observe(input);
+        estimator_.observe(input, sentTilt(tUs));
         const std::chrono::duration<double, std::micro> spent = std::chrono::steady_clock::now() - started;
         current.observeUs.push_back(spent.count());
+        if (estimator_.motion() != nullptr && estimator_.motion()->valid) {
+            current.motions.push_back({ tUs, *estimator_.motion() });
+        }
         replayed_ = journalVertical(estimator_.vertical());
         pending_ = true;
         markFirst(current.firstHeight.replayed, (replayed_.flags & kVerticalHeightValid) != 0, tUs, replayed_);
@@ -119,6 +131,16 @@ private:
         if ((replayed_.flags & kVerticalHeightValid) != 0) {
             current.maxHeightReplayedPx = std::max(current.maxHeightReplayedPx, replayed_.heightPx);
         }
+    }
+
+    // As Plant::sentTilt.
+    SentTilt sentTilt(uint64_t tUs) {
+        for (SentAxis* sent : { &roll_, &pitch_ }) {
+            if (const HorizontalDynamics& dynamics = model_.along(sent->axis); dynamics.known()) {
+                sent->tilt.advance(tUs, sent->stick, dynamics);
+            }
+        }
+        return { roll_.tilt.degrees(), pitch_.tilt.degrees() };
     }
 
     void compare(uint64_t tUs, const JournalVertical& flown) {
@@ -157,8 +179,17 @@ private:
         }
     }
 
+    struct SentAxis {
+        HorizontalAxis axis;
+        uint16_t stick = kAxisCenter;
+        StickTilt tilt;
+    };
+
     JournalReplay result_;
+    PlantModel model_;
     MotionEstimator estimator_;
+    SentAxis roll_{ HorizontalAxis::Sideways, kAxisCenter, {} };
+    SentAxis pitch_{ HorizontalAxis::Forward, kAxisCenter, {} };
     JournalVertical replayed_{};
     bool pending_ = false;
 };

@@ -1,5 +1,6 @@
 #include "estimate/PushLearner.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
@@ -13,14 +14,18 @@ inline constexpr double kPriorSpread = 0.25;
 // A longer gap between two pictures ends the window.
 inline constexpr uint64_t kMaxGapUs = 200000;
 inline constexpr double kSingularPivot = 1.0e-9;
+// In calm air the push the model misses stays under this, px/s^2.
+inline constexpr double kCalmDisturbance = 1.0;
 
 } // namespace
 
-void PushLearner::update(uint64_t nowUs, double placePx, double tiltDegrees, const HorizontalDynamics& axis) {
+void PushLearner::update(
+    uint64_t nowUs, double placePx, double tiltDegrees, double disturbance, const HorizontalDynamics& axis) {
     if (windowStartUs_ == 0 || nowUs - lastUs_ > kMaxGapUs) {
-        beginWindow(nowUs);
+        beginWindow(nowUs, disturbance);
         return;
     }
+    strongestDisturbance_ = std::max(strongestDisturbance_, std::fabs(disturbance));
     const double dt = static_cast<double>(nowUs - lastUs_) / 1.0e6;
     lastUs_ = nowUs;
     const std::array<double, kTerms> push{ tiltDegrees, 1.0, 0.0, 0.0 };
@@ -36,8 +41,10 @@ void PushLearner::update(uint64_t nowUs, double placePx, double tiltDegrees, con
         normal_[row][kTerms] += weight * place_[row] * placePx;
     }
     if (nowUs - windowStartUs_ >= kWindowUs) {
-        endWindow();
-        beginWindow(nowUs);
+        if (strongestDisturbance_ <= kCalmDisturbance) {
+            endWindow();
+        }
+        beginWindow(nowUs, disturbance);
     }
 }
 
@@ -46,12 +53,13 @@ double PushLearner::push(const HorizontalDynamics& axis) const {
     return (weighted_ + prior * axis.kA) / (information_ + prior);
 }
 
-void PushLearner::beginWindow(uint64_t nowUs) {
+void PushLearner::beginWindow(uint64_t nowUs, double disturbance) {
     windowStartUs_ = nowUs;
     lastUs_ = nowUs;
     place_ = { 0.0, 0.0, 0.0, 1.0 };
     speed_ = { 0.0, 0.0, 1.0, 0.0 };
     normal_ = {};
+    strongestDisturbance_ = std::fabs(disturbance);
 }
 
 // Eliminates the window's own push, speed and place; what is left is the equation of kA alone.

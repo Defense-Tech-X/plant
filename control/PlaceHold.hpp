@@ -7,15 +7,27 @@
 #include <algorithm>
 #include <cstdint>
 
-// Where the drone should be along an axis: a point of a moving reference, px from the anchored picture.
+// Where the drone should be along an axis: a point of a moving reference, px from the takeoff.
 struct HorizontalReference {
     double placePx = 0.0;
     double speedPxPerSecond = 0.0;
     double accelerationPxPerSecond2 = 0.0;
 };
 
-// The model is measured up to this tilt.
-inline constexpr double kTiltLimitDegrees = 3.5;
+// Enough against gusts of 17 px/s^2.
+inline constexpr double kTiltLimitDegrees = 25.0;
+// The camera looks up from the drone: with the nose higher than this the ground leaves the picture and
+// too few points are left to see the place by.
+inline constexpr double kNoseUpLimitDegrees = 20.0;
+
+// The tilt follows the stick with a lag; a command that overshoots what the tilt still lacks this many
+// times makes it follow faster. It buys the hold law its margin.
+inline constexpr double kTiltLead = 1.8;
+
+inline double heldTilt(double tiltDegrees, HorizontalAxis along) {
+    const double back = along == HorizontalAxis::Forward ? kNoseUpLimitDegrees : kTiltLimitDegrees;
+    return std::clamp(tiltDegrees, -back, kTiltLimitDegrees);
+}
 
 // The push that moves the drone along the reference if the model is right:
 //   a_ref + kX*v_ref
@@ -23,20 +35,23 @@ inline double pushAlong(const HorizontalDynamics& axis, const HorizontalReferenc
     return reference.accelerationPxPerSecond2 + axis.kX * reference.speedPxPerSecond;
 }
 
-inline uint16_t stickOfPush(double pushPxPerSecond2, const HorizontalDynamics& axis) {
-    return stickOfTilt(std::clamp(pushPxPerSecond2 / axis.kA - axis.trim, -kTiltLimitDegrees, kTiltLimitDegrees), axis);
+inline double tiltOfPush(double pushPxPerSecond2, const HorizontalDynamics& axis, HorizontalAxis along) {
+    return heldTilt(pushPxPerSecond2 / axis.kA - axis.trim, along);
 }
 
 // The push along the reference plus a correction for the disturbance and for where the drone really is:
 //   - d - kPlace*(x - x_ref) - kSpeed*(v - v_ref)
-// The stick acts responseS() later, so the push of the reference is taken from `ahead`, the
-// reference that much later than `now`.
+// The stick acts delayS later and the push comes responseS() later. So `estimate` is the forecast of
+// the drone for the first moment, `soon` the reference then, and the push of the reference is taken
+// from `ahead`, the reference at the second one.
 inline uint16_t holdTiltStick(
     const HorizontalDynamics& axis,
+    HorizontalAxis along,
     const HorizontalEstimate& estimate,
-    const HorizontalReference& now,
+    const HorizontalReference& soon,
     const HorizontalReference& ahead) {
-    const double correction = estimate.disturbance + axis.kPlace * (estimate.placePx - now.placePx) +
-        axis.kSpeed * (estimate.speedPxPerSecond - now.speedPxPerSecond);
-    return stickOfPush(pushAlong(axis, ahead) - correction, axis);
+    const double correction = estimate.disturbance + axis.kPlace * (estimate.placePx - soon.placePx) +
+        axis.kSpeed * (estimate.speedPxPerSecond - soon.speedPxPerSecond);
+    const double wanted = tiltOfPush(pushAlong(axis, ahead) - correction, axis, along);
+    return stickOfTilt(estimate.tiltDegrees + kTiltLead * (wanted - estimate.tiltDegrees), axis);
 }

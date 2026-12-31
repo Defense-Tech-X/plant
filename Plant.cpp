@@ -1,6 +1,7 @@
 #include "Plant.hpp"
 
 #include "control/AltitudeHold.hpp"
+#include "control/TiltLift.hpp"
 #include "control/StickCommand.hpp"
 #include "io/Clock.hpp"
 
@@ -123,8 +124,6 @@ bool Plant::anchorScene() {
     if (!estimator_.anchor()) {
         return false;
     }
-    sideways_.restart();
-    forward_.restart();
     if (journal_ != nullptr) {
         journal_->sceneAnchor(qpcNowUs());
     }
@@ -160,14 +159,14 @@ void Plant::run(const Step& step) {
                 input.matrixWidth = cloud.matrixWidth;
                 input.matrixHeight = cloud.matrixHeight;
                 input.points = &cloud.points;
-                estimator_.observe(input);
+                estimator_.observe(input, sentTilt(state.nowUs));
                 const VisualChannelReport& report = estimator_.vertical();
                 observer_.update(
                     report.measurementTimestampUs,
                     report.heightValid,
                     report.visualHeightPx,
                     report.speedValid ? report.visualVerticalSpeedPxPerSecond : 0.0,
-                    throttle_,
+                    throttle_ - throttleForPresentTilt(),
                     model_.sticks(),
                     model_.vertical());
                 if (const PictureMotion* motion = estimator_.motion(); motion != nullptr) {
@@ -196,8 +195,8 @@ void Plant::run(const Step& step) {
             break;
         }
         throttle_ = resolveThrottle(command.vertical, state.verticalUpdated);
-        sideways_.stick = resolveTiltStick(sideways_, command.sideways, state.verticalUpdated);
-        forward_.stick = resolveTiltStick(forward_, command.forward, state.verticalUpdated);
+        sideways_.stick = resolveTiltStick(sideways_, state.nowUs, command.sideways, state.verticalUpdated);
+        forward_.stick = resolveTiltStick(forward_, state.nowUs, command.forward, state.verticalUpdated);
         const ControllerStick next = composeStick(throttle_, forward_.stick, sideways_.stick);
         if (!sameStick(next, state.stick) && writeStick(next) && journal_ != nullptr) {
             journal_->stick(state.nowUs, next);
@@ -218,34 +217,50 @@ HorizontalDynamics Plant::learntAlong(const AxisState& along) const {
     return dynamics;
 }
 
+SentTilt Plant::sentTilt(uint64_t nowUs) {
+    for (AxisState* along : { &sideways_, &forward_ }) {
+        if (const HorizontalDynamics& dynamics = model_.along(along->axis); dynamics.known()) {
+            along->tilt.advance(nowUs, along->stick, dynamics);
+        }
+    }
+    return { sideways_.tilt.degrees(), forward_.tilt.degrees() };
+}
+
 void Plant::observeAlong(AxisState& along, uint64_t nowUs, const PictureMotion& motion) const {
-    const HorizontalDynamics dynamics = learntAlong(along);
+    const HorizontalDynamics& dynamics = model_.along(along.axis);
     if (!dynamics.known()) {
         return;
     }
-    along.observer.update(nowUs, motion.valid, motion.of(along.place), along.stick, dynamics);
+    along.observer.update(nowUs, motion.valid, motion.of(along.place), motion.varianceOf(along.place), along.tilt.degrees(), dynamics);
     const HorizontalEstimate& estimate = along.observer.estimate();
     if (motion.valid && estimate.valid) {
-        along.learner.update(nowUs, motion.of(along.place), estimate.tiltDegrees, model_.along(along.axis));
+        along.learner.update(
+            nowUs, motion.of(along.place), along.tilt.degrees(), estimate.disturbance, dynamics);
     }
 }
 
-uint16_t Plant::resolveTiltStick(const AxisState& along, const HorizontalCommand& command, bool pictureUpdated) const {
+uint16_t Plant::resolveTiltStick(
+    const AxisState& along, uint64_t nowUs, const HorizontalCommand& command, bool pictureUpdated) const {
     if (command.mode == HorizontalCommand::Mode::Stick) {
         return command.stick;
     }
-    const HorizontalDynamics dynamics = learntAlong(along);
+    const HorizontalDynamics& dynamics = model_.along(along.axis);
     if (!dynamics.known()) {
         throw std::logic_error("place hold needs the coefficients of the axis in the model");
     }
     if (command.mode == HorizontalCommand::Mode::Forecast) {
-        return stickOfPush(pushAlong(dynamics, command.ahead), dynamics);
+        const HorizontalDynamics learntDynamics = learntAlong(along);
+        return stickOfTilt(tiltOfPush(pushAlong(learntDynamics, command.ahead), learntDynamics, along.axis), learntDynamics);
     }
-    const HorizontalEstimate& estimate = along.observer.estimate();
-    if (!pictureUpdated || !estimate.valid) {
+    if (!pictureUpdated || !along.observer.estimate().valid) {
         return along.stick;
     }
-    return holdTiltStick(dynamics, estimate, command.now, command.ahead);
+    return holdTiltStick(
+        dynamics,
+        along.axis,
+        along.observer.whenStickActs(nowUs, along.tilt, along.stick, dynamics),
+        command.soon,
+        command.ahead);
 }
 
 uint16_t Plant::resolveThrottle(const VerticalCommand& command, bool verticalUpdated) const {
@@ -260,7 +275,15 @@ uint16_t Plant::resolveThrottle(const VerticalCommand& command, bool verticalUpd
         return throttle_;
     }
     return holdThrottle(
-        model_.sticks(), model_.vertical(), estimate, command.hRefPx, command.vRefPxPerSecond);
+        model_.sticks(), model_.vertical(), estimate, throttleForPresentTilt(), command.hRefPx, command.vRefPxPerSecond);
+}
+
+double Plant::throttleForPresentTilt() const {
+    const HorizontalDynamics& push = model_.along(HorizontalAxis::Sideways);
+    if (!push.known() || !(model_.vertical().kU > 0.0)) {
+        return 0.0;
+    }
+    return throttleForTilt(sideways_.tilt.degrees(), forward_.tilt.degrees(), push.kA, model_.vertical());
 }
 
 void Plant::logObservation(uint64_t nowUs, const ControllerStick& stick) {

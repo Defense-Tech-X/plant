@@ -138,8 +138,11 @@ std::string PlantModel::toJson() const {
 }
 
 bool PlantModel::load(const std::string& path) {
+    return read(readFile(path));
+}
+
+bool PlantModel::read(const std::string& text) {
     *this = PlantModel{};
-    const std::string text = readFile(path);
     if (text.empty()) {
         return false;
     }

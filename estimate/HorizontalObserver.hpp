@@ -1,42 +1,61 @@
 #pragma once
 
+#include "estimate/StickTilt.hpp"
 #include "model/HorizontalDynamics.hpp"
 
+#include <array>
 #include <cstdint>
-#include <deque>
 
 struct HorizontalEstimate {
     bool valid = false;
-    // The model's tilt along the axis, degrees.
-    double tiltDegrees = 0.0;
     double placePx = 0.0;
     double speedPxPerSecond = 0.0;
     // Acceleration the model misses (a wind, a wrong kA), px/s^2.
     double disturbance = 0.0;
+    // The tilt the sticks give at that moment, degrees.
+    double tiltDegrees = 0.0;
 };
 
-// The horizontal twin of VerticalObserver, one per axis: the place is measured, the speed is estimated.
-//   tilt from the sticks sent, x' = v, v' = kA*(tilt + trim) - kX*v + d, d' = 0, corrected by the measured place.
+// Place, speed and disturbance of one axis: a Kalman filter over the model
+//   x' = v, v' = kA*(tilt + trim) - kX*v + d, d' = gusts
+// and the measured place, x + c*tilt. c is what the inaccuracy of the camera and of the depths adds:
+// up to 0.015 px per degree, another one in every flight. A law that took it for a way of the drone
+// would swing the drone after its own tilts, so the filter finds c along with the rest.
+//
+// A place seen well is followed at once; one seen badly, when the drone leans back and loses sight of
+// the ground, hardly moves the estimate, which goes on by the tilt sent and the wind known before.
 class HorizontalObserver {
 public:
     void reset() { *this = HorizontalObserver{}; }
 
-    // One picture that arrived at nowUs with the axis' stick in force now. Starts at the first
-    // measured place with zero speed.
-    void update(uint64_t nowUs, bool placeValid, double placePx, uint16_t stick, const HorizontalDynamics& axis);
+    // One picture that arrived at nowUs with the tilt the sticks give by then. Starts at the first
+    // measured place with zero speed. `placeVariance` in px^2.
+    void update(
+        uint64_t nowUs,
+        bool placeValid,
+        double placePx,
+        double placeVariance,
+        double tiltDegrees,
+        const HorizontalDynamics& axis);
 
     const HorizontalEstimate& estimate() const { return estimate_; }
 
-private:
-    struct SentStick {
-        uint64_t sinceUs = 0;
-        uint16_t stick = 0;
-    };
+    // Where the drone will be when a stick sent now acts, delayS later: the sticks on their way are
+    // known. `tilt` stands at nowUs, `stick` is in force.
+    HorizontalEstimate whenStickActs(
+        uint64_t nowUs, const StickTilt& tilt, uint16_t stick, const HorizontalDynamics& axis) const;
 
-    void advanceTo(uint64_t nowUs, const HorizontalDynamics& axis);
-    double tiltCommandAt(uint64_t actsUs, const HorizontalDynamics& axis);
+private:
+    static constexpr size_t kStates = 4;
+    using Covariance = std::array<std::array<double, kStates>, kStates>;
+
+    void spread(double dt, const HorizontalDynamics& axis);
+    void correct(double placePx, double variance, double tiltDegrees);
 
     HorizontalEstimate estimate_;
-    std::deque<SentStick> sent_;
+    double placePerDegree_ = 0.0;
+    // Of place, speed, disturbance and placePerDegree_.
+    Covariance covariance_{};
     uint64_t lastUs_ = 0;
+    double lastTiltDegrees_ = 0.0;
 };

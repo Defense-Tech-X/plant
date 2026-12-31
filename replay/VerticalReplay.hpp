@@ -1,5 +1,6 @@
 #pragma once
 
+#include "estimate/PictureMotion.hpp"
 #include "journal/JournalReader.hpp"
 
 #include <cstdint>
@@ -24,6 +25,11 @@ struct Detection {
 struct DetectionPair {
     Detection flown;
     Detection replayed;
+};
+
+struct ReplayedMotion {
+    uint64_t tUs = 0;
+    PictureMotion motion;
 };
 
 struct FlightReplay {
@@ -54,6 +60,8 @@ struct FlightReplay {
     double maxHeightReplayedPx = 0.0;
     // Replayed over flown height on reports where both are valid and the flown one is at least 2 px.
     std::vector<double> heightRatios;
+    // Every valid motion of the replayed estimator.
+    std::vector<ReplayedMotion> motions;
     // Wall time of each replayed MotionEstimator::observe call, microseconds.
     std::vector<double> observeUs;
 };

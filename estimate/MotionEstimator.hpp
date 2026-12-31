@@ -1,63 +1,67 @@
 #pragma once
 
 #include "estimate/PictureMotion.hpp"
+#include "estimate/TakeoffScene.hpp"
 #include "estimate/VisualVertical.hpp"
 
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 // Everything the picture tells about the drone's motion in one flight.
-// During the takeoff the depths of the points are unknown and only the height is seen, by
-// VisualVerticalChannel. anchor() measures the depths on two pictures, the ground one and the
-// one the drone hovers at; from then on all channels, the height among them, are solved together.
-// The px of height stay those of the takeoff.
+// At the liftoff only the height is seen, by VisualVerticalChannel; it sets the px. From its first
+// height on TakeoffScene solves all channels together with the depths of the points. anchor() fixes
+// the depths: from then on the points are compared with the picture of that moment.
+// Places are measured from where the drone took off.
 class MotionEstimator {
 public:
-    void observe(const VisualFrameInput& frame);
+    void observe(const VisualFrameInput& frame, const SentTilt& sent);
 
-    // Takes the pictures of the last kAnchorWindowUs as the reference of the scene. False when they
-    // hold no steady valid height or share too few points with the ground picture.
+    // Takes the last picture as the reference of the scene. False when the drone is too low or too
+    // few points are left.
     bool anchor();
 
-    const VisualChannelReport& vertical() const { return scene_ ? report_ : takeoff_.latest(); }
-    // nullptr until the scene is anchored.
-    const PictureMotion* motion() const { return scene_ ? &motion_ : nullptr; }
-
-    static constexpr uint64_t kAnchorWindowUs = 500000;
+    const VisualChannelReport& vertical() const { return scaleKnown_ ? report_ : liftoff_.latest(); }
+    // nullptr until the scene has its scale: before that the depths are too uncertain to act on.
+    const PictureMotion* motion() const { return scaleKnown_ ? &motion_ : nullptr; }
 
 private:
-    struct Picture {
-        uint64_t timestampUs = 0;
-        bool heightValid = false;
-        double heightPx = 0.0;
-        std::vector<TrackedPoint> points;
-    };
     struct HeightSample {
         uint64_t timestampUs = 0;
         double heightPx = 0.0;
     };
+    struct MeanPlace {
+        double x = 0.0;
+        double y = 0.0;
+        uint32_t pictures = 0;
+    };
 
-    void observeTakeoff(const VisualFrameInput& frame);
-    void remember(const VisualFrameInput& frame);
-    void solveScene(const VisualFrameInput& frame);
-    void measureMotion(uint64_t timestampUs, const std::vector<TrackedPoint>& points);
+    void observeResting(const VisualFrameInput& frame);
+    void observeLiftoff(const VisualFrameInput& frame);
+    void observeTakeoff(const VisualFrameInput& frame, const SentTilt& sent);
+    void observeScene(const VisualFrameInput& frame);
+    std::vector<TrackedPoint> restingPicture() const;
+    void rememberHeight(uint64_t timestampUs);
+    void report(const VisualFrameInput& frame);
     void measureSpeed();
 
-    VisualVerticalChannel takeoff_;
-    // Points of the ground picture the takeoff does without.
+    VisualVerticalChannel liftoff_;
+    // Points of the ground picture the liftoff does without.
     std::unordered_set<TrackId> weakPoints_;
     std::vector<TrackedPoint> ground_;
-    std::deque<Picture> recent_;
+    std::unordered_map<TrackId, MeanPlace> resting_;
 
+    std::optional<TakeoffScene> takeoff_;
+    // The scene has the px of height by itself.
+    bool scaleKnown_ = false;
     std::optional<Scene> scene_;
-    double anchorHeightPx_ = 0.0;
-    uint32_t matrixWidth_ = 0;
-    uint32_t matrixHeight_ = 0;
+    std::vector<TrackedPoint> last_;
+    uint64_t lastUs_ = 0;
     PictureMotion motion_;
-    // The last valid motion from the anchored picture: the next one goes on from it.
+    // The last valid motion: the next one goes on from it.
     MotionValues solved_{};
     std::deque<HeightSample> heights_;
     VisualChannelReport report_;

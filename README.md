@@ -2,7 +2,7 @@
 
 The drone as a set of coefficients behind a narrow loop: `Plant::run(step)` hands each tick's `PlantState` to the caller and applies the `PlantCommand` it returns. Ctrl+C cuts the throttle and centers the tilt sticks.
 
-- `PlantState`: time, current stick, new point cloud, its shift since the previous one, latest vertical report, all motion channels once the scene is anchored.
+- `PlantState`: time, current stick, new point cloud, its shift since the previous one, latest vertical report, all motion channels once the height has its scale (3.5 px).
 - `PlantCommand`: the vertical channel, a raw `Throttle` or `HoldHeight` at `hRefPx` moving at `vRefPxPerSecond`; and the two horizontal axes, `sideways` on the roll stick and `forward` on the pitch stick, each in one of three modes: `Stick`, the raw stick (neutral unless the tick sets it); `HoldPlace`, the hold law along a moving reference; `Forecast`, the model alone along the reference. Yaw stays neutral in Angle mode.
 
 ## Layers
@@ -10,9 +10,9 @@ The drone as a set of coefficients behind a narrow loop: `Plant::run(step)` hand
 ```
 Plant.*      facade: channels, loop, Ctrl+C park, vertical estimate, journal
 io/          HID controller, vision points / observation / tracking requests / flight signal IPC, session log, clock
-estimate/    MotionEstimator: takeoff height, then all motion channels together; the observers, PushLearner, cloud shift
+estimate/    MotionEstimator: the liftoff, TakeoffScene with SceneSolver, PictureMotion; the camera, StickTilt, the observers, PushLearner
 model/       PlantModel: stick operating points, vertical and horizontal coefficients
-control/     stick composition, the hold laws of the height and of the place
+control/     stick composition, the hold laws of the height and of the place, TiltLift
 journal/     flight journal journal.bin: format, writer, reader
 replay/      replay.exe: the estimators over a journal, without the simulator
 models/      active.json, the active model (schema 4)
@@ -31,32 +31,53 @@ models/      active.json, the active model (schema 4)
 
 **Height:** \(u = u_{eq} - d/k_u - (k_h/k_u)(h - h_{ref}) - (k_v/k_u)(v - v_{ref})\). It runs on the height, speed and disturbance of `VerticalObserver`, the same model with a disturbance \(d\) (\(d' = 0\)), corrected by each measured height, error poles at \(-3\)/s. It starts at the first valid height with the speed measured there: the drone is already climbing then, and a start from zero would brake it early. \(-d/k_u\) cancels a constant acceleration the model misses, such as an inexact \(u_{eq}\), which would hold the drone off the target height. `analysis/vertical/observer.py` is the same code.
 
-**Place** (`control/PlaceHold.hpp`), the same on both horizontal axes: the tilt is \((a_{ref} + k_x v_{ref} - d - k_{place}(x - x_{ref}) - k_{speed}(v - v_{ref}))/k_a - trim\), at most 3.5 degrees, and the stick is the one that gives this tilt, across the dead zone. The first two terms are the model's forecast of the push the way takes. They are taken `responseS()` ahead of the reference, because the stick acts that much later. \(x\), \(v\) and \(d\) come from `HorizontalObserver`.
+`TiltLift` adds the throttle a tilted drone needs to keep its height: one over the cosine of the tilt the sticks have given by now.
 
-**`PushLearner`** finds \(k_a\) in the px of the flight: those are set by the points of the takeoff and differ between flights by about 10 %. It fits every 6 s of flight; hovering teaches it nothing, a move of a few px does. `Plant::learnt` gives the result.
+**Place** (`control/PlaceHold.hpp`), the same on both horizontal axes. The wanted tilt is \((a_{ref} + k_x v_{ref} - d - k_{place}(x - x_{ref}) - k_{speed}(v - v_{ref}))/k_a - trim\), at most 25 degrees, nose up at most 20: further back the camera loses the ground. The first two terms are the model's forecast of the push the way takes. Two things make the law fast enough for gusts, which reach their full force within 0.8 s:
+
+- **Forecast over the delay:** \(x\), \(v\) and the tilt are those of the moment the stick acts, `delayS` from now (`HorizontalObserver::whenStickActs`).
+- **Tilt lead:** the stick is moved `kTiltLead` times the way from the present tilt to the wanted one, so the drone gets there sooner than with its own lag.
+
+**`HorizontalObserver`** is a Kalman filter over the model with four unknowns: place, speed, the disturbance \(d\) (the wind) and the px of false place per degree of tilt. The camera and the depths are never exact, each flight leaves up to 0.015 px per degree, and a law that took that for a way of the drone would swing it after its own tilts.
+
+The gains, the speed of the filter and the lead are chosen together, for a drone whose \(k_a\) is 0.75-1.4 of the model's: the px differ that much between flights. **Late estimates eat the same margin.** Healthy are 120-190 estimates per second, 8-15 ms old; at 20-50 ms the drone swings.
+
+**`PushLearner`** finds \(k_a\) in the px of the flight, for `Forecast` only. It fits every 6 s of flight and learns in calm air only: a gust that tilts the drone looks like a push that does not work. `Plant::learnt` gives the result.
 
 ## Motion estimator
 
 The picture moves for several reasons at once, and one estimated alone takes the others for its own: a drone tilted to the right used to read as lower. So `MotionEstimator` solves all channels together and every consumer reads its own (`PictureMotion.hpp`).
 
-**Scene:** the place of every point in a reference picture and its depth, in px of visual height. **Channels:** `Height`, `Sideways`, `Forward`, px; `Roll`, `Pitch`, `Yaw`, degrees; right, nose down and ahead are positive. `CameraPose` puts the camera where the six values say and projects the points exactly; the channels are found by weighted least squares on the places of the points, starting from the picture before. A new channel is a new entry in `MotionChannel` and its part in the pose.
+**Scene:** the direction of every point from the drone and its depth, in px of visual height. **Channels:** `Height`, `Sideways`, `Forward`, px from the takeoff point; `Roll`, `Pitch`, `Yaw`, degrees; right, nose down and ahead are positive. `CameraPose` puts the camera where the six values say and projects the points exactly; the channels are found by weighted least squares on the places of the points, starting from the picture before. Every point has its own trust, learnt from what it leaves unexplained (`PointNoise`). A new channel is a new entry in `MotionChannel` and its part in the pose.
 
-- **Camera** (`kCamera`): a pinhole with \(f = 114.1\) px of the 320 px matrix, looking 35° up, from the simulator's quad settings (field of view 109°, camera angle 35°). They must follow the settings: a focal length 5 % off reads a tilt as a way ahead, 0.2-0.4 px per degree, and the place hold swings.
+- **Camera** (`kCamera`): a pinhole, focal length 113.3 px, looking 35.0° up, its axis 0.75 px left and 0.95 px above the middle of the matrix. The simulator's quad settings (field of view 109°, camera angle 35°) give the start, the rest is fitted on hard swings of the sticks. The center matters: 1 px off reads a tilt of 20° as a way of 1-2 px.
 - **Heading:** points at like distances hardly tell a turn from a way sideways. With the yaw stick neutral the heading only changes by the roll times the change of the pitch, so the estimate leans on that and lets the points correct it within a few seconds.
 
-1. **Takeoff:** the depths are unknown, only the height is seen, by `VisualVerticalChannel` on the 100 strongest points.
-2. **`Plant::anchorScene()`**, called at the start position once vision has taken its reference picture: the mean picture of the last 0.5 s becomes the reference, and the depths come from the way of each point down from the ground picture. The px of height stay those of the takeoff.
-3. **From then on**, landing included, `PlantState::vertical` and `PlantState::motion` come from the joint solution; a point that moves against the rest loses weight.
+1. **Liftoff:** only the height is seen, by `VisualVerticalChannel` on the 100 strongest points. It sets the px.
+2. **Takeoff**, from the first height on: `TakeoffScene` keeps up to 24 pictures of the climb, and `SceneSolver` solves the depths, the motion in each of them and the tilt of the resting drone together, a step for every new picture. No vertical climb is assumed, a wind may carry the drone from the first moment. The tilt is expected where the sticks put it (`StickTilt`).
+3. **`Plant::anchorScene()`**, called at the start position once vision has taken its reference picture, fixes the depths. From then on only the six channels are solved.
 
 The estimate relies on every point belonging to the scene and staying on its spot. `vision` takes none on the simulator's HUD (`hud_rect`) and places each against the reference picture, so nothing slips however long the flight is.
 
-Checked against the pictures themselves, matched directly with the one at the anchor: in 5 minutes of `long_hold` 1687897134689 the estimate and the pictures differ by 0.1 px. Away from the anchor the place is 5-10 % off, because the depths take the climb for a vertical one.
+Checked against the pictures themselves (`analysis/film_check.py`): in calm air and in a wind of 30 from the side the estimate and the film differ by 0.1-0.3 px at the place of the takeoff, in a wind from behind by 0.3-0.4 px; at the end of a way of 8 px by 0.2-0.5 px.
 
 ### Height at the takeoff
 
 The scale of visual height locks once a reference point has moved down by `kMotionThresholdPx`. The fit uses the reference frame and the frames of the last second, so `observe` does not grow with the flight.
 
-The scale is set by the points locked first: another moment of locking gives the same flight another px scale (up to 2.5x seen in replay, on flights with points on the HUD). `kU`, `kH` and `kA` carry that scale; the sticks, `kV` and `kX` do not. The weaker points are left out: with those of the horizon among them the nod of the drone at the liftoff was taken for the climb.
+The scale is set by the points locked first: another moment of locking gives the same flight another px scale. \(k_a\) was 0.7-1.2 in the calm flights of 2026-12-31. `kU`, `kH` and `kA` carry that scale; the sticks, `kV` and `kX` do not. The weaker points are left out: with those of the horizon among them the nod of the drone at the liftoff was taken for the climb.
+
+## Conclusions
+
+What the way to a hold in a wind of 30 has taught (2026-12-31); the numbers are in `ROADMAP.md`, «Удержание на ветру».
+
+- **One form fits every axis:** stick, tilt or thrust, acceleration, way, with a drag and a delay. A new channel starts from it.
+- **One disturbance stands for all the model does not know.** Estimated in flight and cancelled by the law, it takes care of the wind, an inexact hover throttle and the battery alike.
+- **In a wind the reaction time decides, not the balance.** The mean offset is near zero, the largest ones come while a strong gust grows. A forecast over the delay, a tilt lead and a fast filter helped; without them there is no margin for gains this stiff.
+- **Gain and late estimates spend the same margin.** Make the estimate faster before the law stiffer.
+- **A swinging drone is first of all a wrong estimate:** late, with a wrong camera center, or with depths that assume a vertical climb. The gains come last.
+- **The hold must not depend on the push per degree being exact.** It is made for 0.75-1.4 of the model's. A push learnt in gusts is wrong, so only the blind forecast uses the learnt one.
+- **The tilt is almost used up:** a side wind of 30 takes up to 23.6 of the 25 degrees. A stronger wind needs a larger limit, and there the camera begins to lose the ground.
 
 ## Flight journal
 
@@ -67,10 +88,10 @@ The scale is set by the points locked first: another moment of locking gives the
 
 The flight mode in it is the one sent to the simulator, not the one the simulator is in.
 
-`replay` feeds the clouds to a fresh estimator, anchors the scene where the flight did, and compares every vertical report with the flown one, bit for bit. Flights recorded before the anchor existed replay on the takeoff height alone, as they flew. 1680267673960, 1682603334982, 1683811178302, 1684570246257 and 1684734957018 flew earlier forms of the channels and differ from their anchor on; 1685809649688 and 1686111120512 also at the takeoff, on 200 points. It is built with `calibrate`:
+`replay` feeds the clouds to a fresh estimator, anchors the scene where the flight did, and compares every vertical report with the flown one, bit for bit. Flights before 1721769161471 flew earlier forms of the estimate and differ. A second argument is a file for the motion as CSV. It is built with `calibrate`:
 
 ```powershell
-.\calibrate\out\debug\replay.exe sessions\<id>
+.\calibrate\out\release\replay.exe sessions\<id> motion.csv
 ```
 
 Exit code 0: identical; 3: different; 1: unreadable journal. It also prints the time of `observe` and when the flown and the replayed estimator first saw a height, a climb and a descent.

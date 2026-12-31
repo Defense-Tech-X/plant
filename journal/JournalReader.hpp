@@ -48,6 +48,7 @@ JournalSession decodeSession(const JournalEntry& entry);
 uint64_t decodeFlightStart(const JournalEntry& entry);
 JournalCloud decodeCloud(const JournalEntry& entry);
 JournalVertical decodeVertical(const JournalEntry& entry);
+JournalStick decodeStick(const JournalEntry& entry);
 JournalFlightEnd decodeFlightEnd(const JournalEntry& entry);
 const char* journalOutcomeName(JournalOutcome outcome);
 const char* journalEndingName(JournalEnding ending);

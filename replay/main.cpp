@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace {
@@ -108,13 +109,30 @@ void printFlight(const FlightReplay& flight) {
         flight.heightRatios.size());
 }
 
-} // namespace
-
 // Replays a flight journal through the plant estimators without the simulator and prints a
 // short report: does the estimator give the same h and v as in flight?
+void writeMotions(const JournalReplay& replay, const std::string& path) {
+    std::ofstream out(path, std::ios::binary);
+    out << "t_s,height_px,sideways_px,forward_px,roll_deg,pitch_deg,yaw_deg,residual_px,points,sideways_variance,forward_variance\n";
+    for (const FlightReplay& flight : replay.flights) {
+        for (const ReplayedMotion& at : flight.motions) {
+            out << secondsBetween(flight.startUs, at.tUs);
+            for (const double value : at.motion.values) {
+                out << ',' << value;
+            }
+            out << ',' << at.motion.residualPx << ',' << at.motion.pointsUsed << ',' << at.motion.varianceOf(MotionChannel::Sideways) << ','
+                << at.motion.varianceOf(MotionChannel::Forward) << '\n';
+        }
+    }
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::printf("Usage: replay <session directory | journal.bin>\n");
+    if (argc != 2 && argc != 3) {
+        std::printf(
+            "Usage: replay <session directory | journal.bin> [motions.csv]\n"
+            "The second argument takes the replayed motion of the drone, for the offline analysis.\n");
         return 1;
     }
     try {
@@ -130,6 +148,9 @@ int main(int argc, char** argv) {
         }
         if (replay.truncated) {
             std::printf("journal ends with a cut record\n");
+        }
+        if (argc == 3) {
+            writeMotions(replay, argv[2]);
         }
         const bool identical = replay.identical();
         std::printf("result: %s\n", identical ? "identical" : "DIFFERENT");
